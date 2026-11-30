@@ -192,7 +192,8 @@ final class Trial {
     }
 
     private var mainWindow: NSWindow? {
-        NSApp.windows.first { $0.canBecomeMain && $0.title == "Crate" }
+        // Not by its title: that is the shown list's ("All Tracks").
+        NSApp.windows.first { $0.canBecomeMain && !($0 is NSPanel) && $0.title != "Crate Help" }
     }
 
     /// The window as the app draws it, as a PNG: needs no leave to record
