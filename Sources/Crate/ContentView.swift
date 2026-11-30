@@ -458,10 +458,11 @@ private struct AlbumContextMenu: ViewModifier {
 /// lyrics are just the text.
 struct LyricsView: View {
     @EnvironmentObject private var model: PlayerModel
+    @EnvironmentObject private var clock: PlayClock
     let lyrics: Lyrics
 
     var body: some View {
-        let current = lyrics.index(at: model.currentTime)
+        let current = lyrics.index(at: clock.time)
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {

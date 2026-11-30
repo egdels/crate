@@ -123,6 +123,7 @@ struct CrateApp: App {
         WindowGroup("Crate") {
             ContentView()
                 .environmentObject(model)
+                .environmentObject(model.clock)
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
                 .frame(minWidth: 820, minHeight: 520)
                 .onOpenURL { _ in }  // crate://main: showing the window is all it means

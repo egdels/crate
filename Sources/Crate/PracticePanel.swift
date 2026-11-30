@@ -156,6 +156,7 @@ private struct StepButton: View {
 /// click jumps there, a drag lays a new loop over what it covered.
 struct WaveformView: View {
     @EnvironmentObject private var model: PlayerModel
+    @EnvironmentObject private var clock: PlayClock
     /// The loop being dragged out, in seconds.
     @State private var dragged: (start: TimeInterval, end: TimeInterval)?
 
@@ -166,7 +167,7 @@ struct WaveformView: View {
             Canvas { context, size in
                 let mid = size.height / 2
                 if let waveform = model.waveform {
-                    drawLevels(waveform, in: &context, size: size, played: model.currentTime / duration)
+                    drawLevels(waveform, in: &context, size: size, played: clock.time / duration)
                 } else {
                     var line = Path()
                     line.move(to: CGPoint(x: 0, y: mid))
@@ -192,7 +193,7 @@ struct WaveformView: View {
                     context.fill(Path(CGRect(x: x - 0.5, y: 0, width: 1, height: size.height)),
                                  with: .color(.accentColor.opacity(0.7)))
                 }
-                let x = model.currentTime / duration * size.width
+                let x = clock.time / duration * size.width
                 context.fill(Path(CGRect(x: x - 1, y: 0, width: 2, height: size.height)), with: .color(.primary))
             }
             .contentShape(Rectangle())

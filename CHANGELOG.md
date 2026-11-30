@@ -7,6 +7,12 @@ version's section from this file as the GitHub release notes.
 
 ## [Unreleased]
 
+### Changed
+
+- Mac: playing takes about a third of the processor time it took with
+  the window open. The clock's ticks redraw the slider and its
+  figures, not the whole window.
+
 ### Fixed
 
 - Mac: a file whose sample rate is not the output's played slightly

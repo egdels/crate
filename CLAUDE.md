@@ -110,7 +110,7 @@ Sources/CrateDecoders/ C target: minimp3 and dr_flac behind crate_mp3_open/
                       android/app/src/main/cpp (one copy in the repository)
 Sources/Crate/        SwiftUI app: CrateApp, PlayerModel (@Observable,
                       the only UI state), ContentView (album grid + track
-                      list + empty state), PlayerBar, Trial (CRATE_HOME)
+                      list + empty state), PlayerBar, PlayClock, Trial (CRATE_HOME)
 Sources/crate-scan/   developer tool
 Tests/CrateCoreTests/ Swift Testing; fakes for reader; real WAVs for AVFoundation
 Packaging/Info.plist  bundle metadata for scripts/bundle.sh
@@ -1009,6 +1009,20 @@ player time, so `AVAudioEngineBackend.currentTime` read as the
 segment's start while paused (jumps and "A" while paused started from
 0); `pausedPosition` now holds it, test
 `pausedPositionStaysWherePlaybackStopped`.
+The clock (Mac, 2026-11-30, after Wave's `PlayClock`): the position is
+not a published value of the model but of `model.clock` (`PlayClock`,
+in the environment beside the model), which only `SeekRow` in the
+player bar, `WaveformView` and `LyricsView` observe; `currentTime` on
+the model reads and sets it. A view that shows the time takes the
+clock, or it stands still. Published by the model, each of the four
+ticks a second redrew everything that observes the model. Measured in
+trial runs of the release build, silent, the window behind others, a
+library of 67 tracks, `ps` over 20 s: playing 10.8 % of a core before
+(1.0 % with the window closed, 0.4 % paused), 3.8 % after, 5.1 % with
+the practice panel open. By `shot`, two taken four seconds apart: the
+slider and its time, the panel's playhead and the lyrics' bold line all
+moved on. Not measured: a large library, the window in front, an Intel
+Mac, macOS 12.
 Output rate (Mac, 2026-11-30; Wave had the same): the engine's chain
 is connected at the output device's rate and the player node converts
 the file (`connect(for:)`; `connectedFileFormat` still decides what may

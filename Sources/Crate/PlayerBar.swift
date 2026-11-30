@@ -49,20 +49,7 @@ struct PlayerBar: View {
                 } else {
                     Text("Nothing playing").foregroundStyle(.secondary)
                 }
-                HStack(spacing: 8) {
-                    Text(timeText(model.currentTime))
-                    // Seeks live while dragged, writes the position once
-                    // when let go rather than on every step.
-                    Slider(
-                        value: Binding(get: { model.currentTime }, set: { model.seek(to: $0, save: false) }),
-                        in: 0...max(model.duration, 1),
-                        onEditingChanged: { editing in if !editing { model.savePlayback() } }
-                    )
-                    .disabled(model.current == nil)
-                    Text(timeText(model.duration))
-                }
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                SeekRow()
             }
             .frame(maxWidth: 520)
 
@@ -215,5 +202,29 @@ struct PlayerBarBackground: ViewModifier {
         } else {
             content.background(.bar)
         }
+    }
+}
+
+/// The position, the slider and the length. The one part of the bar that
+/// follows the clock; the rest is drawn when the model changes.
+private struct SeekRow: View {
+    @EnvironmentObject private var model: PlayerModel
+    @EnvironmentObject private var clock: PlayClock
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(timeText(clock.time))
+            // Seeks live while dragged, writes the position once
+            // when let go rather than on every step.
+            Slider(
+                value: Binding(get: { clock.time }, set: { model.seek(to: $0, save: false) }),
+                in: 0...max(model.duration, 1),
+                onEditingChanged: { editing in if !editing { model.savePlayback() } }
+            )
+            .disabled(model.current == nil)
+            Text(timeText(model.duration))
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(.secondary)
     }
 }

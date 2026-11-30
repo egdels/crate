@@ -18,7 +18,13 @@ final class PlayerModel: ObservableObject {
     @Published private(set) var albums: [Album] = []
     @Published private(set) var queue = PlayQueue()
     @Published private(set) var isPlaying = false
-    @Published private(set) var currentTime: TimeInterval = 0
+    /// The position, kept in `clock` so that its ticks reach only the
+    /// views that show it.
+    private(set) var currentTime: TimeInterval {
+        get { clock.time }
+        set { if clock.time != newValue { clock.time = newValue } }
+    }
+    let clock = PlayClock()
     /// Cover of the album the current track belongs to, for the player bar.
     @Published private(set) var currentArtwork: CGImage?
     /// Bumped after a rescan, which may have found covers for albums
