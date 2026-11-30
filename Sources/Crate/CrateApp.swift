@@ -127,7 +127,7 @@ struct CrateApp: App {
                 .frame(minWidth: 820, minHeight: 520)
                 .onOpenURL { _ in }  // crate://main: showing the window is all it means
                 .task {
-                    NSApp.activate(ignoringOtherApps: true)
+                    if !Trial.staysBehind { NSApp.activate(ignoringOtherApps: true) }
                     delegate.onOpen = { [model] urls in Task { await model.open(urls) } }
                     delegate.onTerminate = { [model] in
                         model.savePlayback()

@@ -92,9 +92,10 @@ final class PlayerModel: ObservableObject {
     /// Whether the practice panel sits above the player bar. Closed until
     /// the sliders button opens it; the window keeps it across launches.
     /// The Practice menu works either way.
-    @Published var showsPractice = UserDefaults.standard.bool(forKey: "showsPractice") {
+    @Published var showsPractice = Trial.home == nil && UserDefaults.standard.bool(forKey: "showsPractice") {
         didSet {
-            UserDefaults.standard.set(showsPractice, forKey: "showsPractice")
+            // A trial run leaves the user's defaults alone.
+            if Trial.home == nil { UserDefaults.standard.set(showsPractice, forKey: "showsPractice") }
             // The outline is read only for the open panel.
             if showsPractice, waveform == nil, let current {
                 loadWaveform(for: current)
@@ -146,6 +147,8 @@ final class PlayerModel: ObservableObject {
     private var searchTask: Task<Void, Never>?
     /// Set by `live()`; nil in tests and previews.
     var nowPlaying: NowPlaying?
+    /// Set by `live()` in a trial run (CRATE_HOME); nil otherwise.
+    private var trial: Trial?
     /// What the menu bar shows, published only when that changes.
     let menu = MenuState()
 
@@ -171,33 +174,39 @@ final class PlayerModel: ObservableObject {
     /// The real thing: JSON index in Application Support, AVFoundation
     /// for tags and audio.
     static func live() -> PlayerModel {
-        let fileURL = (try? JSONLibraryStore.defaultFileURL(appName: "Crate"))
-            ?? FileManager.default.temporaryDirectory.appendingPathComponent("crate-library.json")
-        let library = Library(store: JSONLibraryStore(fileURL: fileURL), metadataReader: AVFoundationMetadataReader())
-        let artworkDirectory = (try? ArtworkCache.defaultDirectory(appName: "Crate"))
+        // A trial run (CRATE_HOME) keeps all of it in its own folder.
+        func file(_ name: String, _ standard: () throws -> URL) -> URL {
+            if let home = Trial.home { return home.appendingPathComponent(name) }
+            return (try? standard()) ?? FileManager.default.temporaryDirectory.appendingPathComponent("crate-\(name)")
+        }
+        let library = Library(
+            store: JSONLibraryStore(fileURL: file("library.json") { try JSONLibraryStore.defaultFileURL(appName: "Crate") }),
+            metadataReader: AVFoundationMetadataReader())
+        let artworkDirectory = Trial.home?.appendingPathComponent("Artwork", isDirectory: true)
+            ?? (try? ArtworkCache.defaultDirectory(appName: "Crate"))
             ?? FileManager.default.temporaryDirectory.appendingPathComponent("crate-artwork", isDirectory: true)
         let artwork = ArtworkCache(directory: artworkDirectory, reader: AVFoundationArtworkReader())
-        let favoritesURL = (try? JSONFavoritesStore.defaultFileURL(appName: "Crate"))
-            ?? FileManager.default.temporaryDirectory.appendingPathComponent("crate-favorites.json")
-        let playbackDirectory = (try? JSONPlaybackStateStore.defaultDirectory(appName: "Crate"))
+        let playbackDirectory = Trial.home
+            ?? (try? JSONPlaybackStateStore.defaultDirectory(appName: "Crate"))
             ?? FileManager.default.temporaryDirectory
-        let historyURL = (try? JSONHistoryStore.defaultFileURL(appName: "Crate"))
-            ?? FileManager.default.temporaryDirectory.appendingPathComponent("crate-history.json")
-        let loudnessURL = (try? JSONLoudnessStore.defaultFileURL(appName: "Crate"))
-            ?? FileManager.default.temporaryDirectory.appendingPathComponent("crate-loudness.json")
-        let practiceURL = (try? JSONPracticeStore.defaultFileURL(appName: "Crate"))
-            ?? FileManager.default.temporaryDirectory.appendingPathComponent("crate-practice.json")
-        let bookmarksURL = (try? JSONBookmarksStore.defaultFileURL(appName: "Crate"))
-            ?? FileManager.default.temporaryDirectory.appendingPathComponent("crate-bookmarks.json")
         let model = PlayerModel(
             library: library, player: AVAudioEngineBackend(), artwork: artwork,
-            favorites: JSONFavoritesStore(fileURL: favoritesURL),
+            favorites: JSONFavoritesStore(
+                fileURL: file("favorites.json") { try JSONFavoritesStore.defaultFileURL(appName: "Crate") }),
             playback: JSONPlaybackStateStore(directory: playbackDirectory),
-            history: JSONHistoryStore(fileURL: historyURL),
-            loudness: JSONLoudnessStore(fileURL: loudnessURL),
-            practice: JSONPracticeStore(fileURL: practiceURL),
-            bookmarks: JSONBookmarksStore(fileURL: bookmarksURL))
-        model.nowPlaying = NowPlaying(model: model)
+            history: JSONHistoryStore(fileURL: file("history.json") { try JSONHistoryStore.defaultFileURL(appName: "Crate") }),
+            loudness: JSONLoudnessStore(
+                fileURL: file("loudness.json") { try JSONLoudnessStore.defaultFileURL(appName: "Crate") }),
+            practice: JSONPracticeStore(
+                fileURL: file("practice.json") { try JSONPracticeStore.defaultFileURL(appName: "Crate") }),
+            bookmarks: JSONBookmarksStore(
+                fileURL: file("bookmarks.json") { try JSONBookmarksStore.defaultFileURL(appName: "Crate") }))
+        // A trial stays out of Now Playing: the media keys and the
+        // Control Centre entry belong to whatever the user plays.
+        if Trial.home == nil {
+            model.nowPlaying = NowPlaying(model: model)
+        }
+        model.trial = Trial(model: model)
         return model
     }
 

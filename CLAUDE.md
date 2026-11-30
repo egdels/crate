@@ -49,6 +49,7 @@ scripts/icon.sh                # redraw Packaging/AppIcon.icns, the README PNG a
 scripts/install.sh             # bundle + copy to /Applications + lsregister; quits a running Crate
 open <file>                    # what Finder does: plays the file (its album if in the library)
 open build/Crate.app           # run it; pkill -x Crate to stop
+CRATE_HOME=/tmp/c CRATE_VOLUME=0 CRATE_BACKGROUND=1 .build/debug/Crate   # a trial run, see "Trial runs"
 scripts/screenshot.sh          # PNG of the Crate window, then Read the file
                                # (captures the screen area: an overlapping window shows instead;
                                # `screencapture -l <CGWindowID>` captures the window itself, and
@@ -109,7 +110,7 @@ Sources/CrateDecoders/ C target: minimp3 and dr_flac behind crate_mp3_open/
                       android/app/src/main/cpp (one copy in the repository)
 Sources/Crate/        SwiftUI app: CrateApp, PlayerModel (@Observable,
                       the only UI state), ContentView (album grid + track
-                      list + empty state), PlayerBar
+                      list + empty state), PlayerBar, Trial (CRATE_HOME)
 Sources/crate-scan/   developer tool
 Tests/CrateCoreTests/ Swift Testing; fakes for reader; real WAVs for AVFoundation
 Packaging/Info.plist  bundle metadata for scripts/bundle.sh
@@ -347,6 +348,30 @@ the app target); search and the All Tracks table; gapless playback
 (`AVAudioEngineBackend`, the app's default; `AVAudioPlayerBackend` kept as
 fallback); release tooling (`scripts/dmg.sh`, `release.yml`, PRIVACY.md,
 THIRD-PARTY-NOTICES.md, CHANGELOG.md).
+
+Trial runs (2026-11-30, after Wave's): with `CRATE_HOME` set the app
+keeps everything under that folder (index, favorites, queue, practice,
+`Artwork/`; the file names of Application Support), stays out of Now
+Playing and the user's defaults, carries out the lines written to
+`$CRATE_HOME/command` (`add <folder>`, `select <part of a title>`,
+`play <row>`, `seek <s>`, `tempo`, `loop <a> <b>`, `upnext on`,
+`shot <file.png>`, `quit`, ...: the list is the header of `Trial.swift`)
+and writes twice a second to `$CRATE_HOME/state` what it shows and plays
+(`commands: n` counts the lines carried out, to wait on).
+`CRATE_VOLUME=0` keeps it silent, `CRATE_BACKGROUND` leaves the window
+behind. The binary is started by its path (the debug build or the
+bundle's `Contents/MacOS/Crate`), so it runs beside the installed Crate
+and Launch Services sends it no files: `open <file>` in the command file
+is Finder's open. `shot` writes the window as the app draws it
+(`cacheDisplay`, no Screen Recording, a covered window or another Space
+does not matter), an open popover into `<name>-popover.png`. The trial
+calls the model, not the views: a click, a menu item or a context menu
+is still checked with real events as below. Verified on macOS 27.2: a
+folder added and measured, play, seek, Play Next, favorite, practice
+panel with tempo and loop, Up Next, search, close, quit and the resume
+after it, both shots; the real Application Support folder untouched.
+Not tried: covers in a shot (the test albums had none), the Monterey VM,
+the bundle.
 
 UI driving without a human: `scripts/screenshot.sh` plus small CGEvent
 helpers (click, scroll, media keys) compiled ad hoc with `swiftc`; the
