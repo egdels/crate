@@ -198,13 +198,13 @@ public struct Album: Identifiable, Hashable, Sendable {
     /// with none.
     static func sorted(_ albums: [Album]) -> [Album] {
         let keyed = albums.map { (album: $0, artist: $0.sortArtist, title: $0.sortTitle) }
-            .sorted { $0.artist.localizedStandardCompare($1.artist) == .orderedAscending }
+            .sorted { naturalCompare($0.artist, $1.artist) < 0 }
         var result: [Album] = []
         result.reserveCapacity(albums.count)
         var start = 0
         while start < keyed.count {
             var end = start + 1
-            while end < keyed.count, keyed[end].artist.localizedStandardCompare(keyed[start].artist) == .orderedSame {
+            while end < keyed.count, naturalCompare(keyed[end].artist, keyed[start].artist) == 0 {
                 end += 1
             }
             let run = keyed[start..<end]
@@ -215,16 +215,16 @@ public struct Album: Identifiable, Hashable, Sendable {
                 case (_?, nil): return true
                 case (nil, _?): return false
                 case (_?, _?):
-                    let byTitle = a.0.title.localizedStandardCompare(b.0.title)
-                    if byTitle != .orderedSame { return byTitle == .orderedAscending }
+                    let byTitle = naturalCompare(a.0.title, b.0.title)
+                    if byTitle != 0 { return byTitle < 0 }
                     let ya = a.0.album.year ?? Int.max, yb = b.0.album.year ?? Int.max
                     if ya != yb { return ya < yb }
                     return folderPrecedes(a.0.album, b.0.album)
                 case (nil, nil):
                     let ya = a.0.album.year ?? Int.max, yb = b.0.album.year ?? Int.max
                     if ya != yb { return ya < yb }
-                    let byTitle = a.0.title.localizedStandardCompare(b.0.title)
-                    if byTitle != .orderedSame { return byTitle == .orderedAscending }
+                    let byTitle = naturalCompare(a.0.title, b.0.title)
+                    if byTitle != 0 { return byTitle < 0 }
                     return folderPrecedes(a.0.album, b.0.album)
                 }
             }
@@ -394,10 +394,10 @@ public struct Album: Identifiable, Hashable, Sendable {
         // Same disc, different subfolders (no number to tell them apart):
         // one folder after the other, not interleaved.
         let fa = a.url.deletingLastPathComponent().path, fb = b.url.deletingLastPathComponent().path
-        if fa != fb { return fa.localizedStandardCompare(fb) == .orderedAscending }
+        if fa != fb { return naturalCompare(fa, fb) < 0 }
         let ta = a.trackNumber ?? Int.max, tb = b.trackNumber ?? Int.max
         if ta != tb { return ta < tb }
-        return a.title.localizedStandardCompare(b.title) == .orderedAscending
+        return naturalCompare(a.title, b.title) < 0
     }
 }
 

@@ -362,4 +362,22 @@ import Testing
         #expect(Album.group(tracks).map(\.folder.path) == expected)
         #expect(Album.group(tracks.reversed()).map(\.folder.path) == expected)
     }
+
+    /// The Kotlin core's test of the same name: the two must agree.
+    @Test func naturalOrderComparesNumbersByValue() {
+        #expect(["track 11", "Track 10", "Track 2"].sorted { naturalCompare($0, $1) < 0 } == ["Track 2", "Track 10", "track 11"])
+        #expect(naturalCompare("a", "B") < 0)
+        #expect(naturalCompare("Éa", "eb") < 0)
+        #expect(naturalCompare("Ølsen", "Pa") < 0)
+        #expect(naturalCompare("Ølsen", "Olr") > 0)
+        #expect(naturalCompare("Ærø", "Af") < 0)
+        #expect(naturalCompare("Ærø", "Adz") > 0)
+        #expect(naturalCompare("Łaba", "Lac") < 0)
+        #expect(naturalCompare("Łaba", "Laa") > 0)
+        #expect(naturalCompare("Strasse 2", "Straße 10") < 0)
+        #expect(naturalCompare("Track 007", "Track 7") != 0)
+        #expect(naturalCompare("same", "same") == 0)
+        // Punctuation by its code, not by a collation: "(" before "-".
+        #expect(naturalCompare("Name (one)", "Name - two") < 0)
+    }
 }

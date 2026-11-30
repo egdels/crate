@@ -12,6 +12,10 @@ version's section from this file as the GitHub release notes.
 - Mac: playing takes about a third of the processor time it took with
   the window open. The clock's ticks redraw the slider and its
   figures, not the whole window.
+- Mac: names sort as they do on Android, whatever the system's
+  language: without regard to case and accents, numbers by their
+  value, punctuation by its code. Before, a few names with
+  punctuation came in another order in the two apps.
 
 ### Fixed
 

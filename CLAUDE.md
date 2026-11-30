@@ -27,7 +27,7 @@ never sees it.
 
 ```sh
 swift build                    # whole package
-swift test                     # 182 tests, Swift Testing, needs Xcode (macro plugins); ~13 s, plays silence
+swift test                     # 183 tests, Swift Testing, needs Xcode (macro plugins); ~13 s, plays silence
 swift run crate-scan <folder>  # tag-reader check against real files, prints gaps
 swift run crate-scan <folder> --lyrics   # counts files with lyrics (USLT/SYLT, ©lyr, FLAC LYRICS, .lrc)
 swift run crate-scan <folder> --loudness # BS.1770 loudness, peak and gain per file, with the speed
@@ -1029,7 +1029,7 @@ counts and a hash of the ids. The tag readers are not compared. A new
 rule in one core belongs into both reports. First run, the developer's
 index (some 19,000 tracks, some 300 albums) and the Music app's folder:
 albums, tracks, discs, gains, jump buttons and Recently Added the same;
-two differences in the order.
+two differences in the order, both gone since.
 One was a fault of the Mac: albums equal in artist, title and year (the
 same record in two folders) came in the order of a Swift dictionary,
 which is another one in every process, so such tiles changed places
@@ -1037,13 +1037,20 @@ from launch to launch (three runs of the report, three different
 files). Both cores now end the comparison with the folder's path, code
 point by code point (`folderPrecedes`, `compareFolders`); a test in
 both, the Swift one fails without the change. Three runs the same since.
-The other is left as it is, open: the Mac sorts names with
+The other was the order of names: the Mac sorted them with
 `localizedStandardCompare` (the system's collation, by its language),
 Android with `naturalCompare` (folded, then by code unit), so
-punctuation ranks differently ("-" before "(" on the Mac, after it on
-Android); in that index it moves one pair of albums whose artist names
-part at such a character. To make them equal one of the two orders has
-to go; not decided.
+punctuation ranked differently ("-" before "(" on the Mac, after it on
+Android). Decided by the developer: the Mac takes Android's.
+`naturalCompare` in `Sources/CrateCore/NaturalOrder.swift` is the
+Kotlin one step for step (NFD, marks removed, lowercased, ß as ss, ø æ
+œ ł đ as their base letters, digit runs by value, UTF-16 units, the
+plain comparison last), used for artists, titles, folders and track
+titles in `Album.swift`; the Kotlin test of it is in the Swift tests
+too. So the grid no longer follows the system's language, and not the
+Finder's order where the two part. Since then both sources give "the
+same" (56,806 lines for the index). On the Mac the change moved the one
+pair of albums of that index and no track.
 The clock (Mac, 2026-11-30, after Wave's `PlayClock`): the position is
 not a published value of the model but of `model.clock` (`PlayClock`,
 in the environment beside the model), which only `SeekRow` in the
