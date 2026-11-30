@@ -7,6 +7,12 @@ version's section from this file as the GitHub release notes.
 
 ## [Unreleased]
 
+### Fixed
+
+- Mac: a file whose sample rate is not the output's played slightly
+  fast, a 44.1 kHz file on a 48 kHz output by 0.13 % (two cents sharp,
+  an hour's album over four seconds short). It now plays at its speed.
+
 ## [0.18.0] - 2026-11-26
 
 ### Changed

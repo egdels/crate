@@ -79,7 +79,10 @@ public final class AVAudioEngineBackend: AudioPlayer {
     private let node = AVAudioPlayerNode()
     private let timePitch = AVAudioUnitTimePitch()
     private let gainStage = AVAudioUnitEQ(numberOfBands: 0)
+    /// What the chain is connected with: the output device's rate.
     private var connectedFormat: AVAudioFormat?
+    /// The format of the file the chain was connected for.
+    private var connectedFileFormat: AVAudioFormat?
     private var current: Segment?
     private var next: Segment?
     /// What `preload` was last told, kept while a loop holds it back.
@@ -191,7 +194,7 @@ public final class AVAudioEngineBackend: AudioPlayer {
         // a stop; anything else goes through the normal onFinished/load path
         // and the backend reconnects then.
         guard let file = try? AVAudioFile(forReading: url),
-              let connectedFormat, Self.compatible(file.processingFormat, connectedFormat) else { return }
+              let connectedFileFormat, Self.compatible(file.processingFormat, connectedFileFormat) else { return }
         let segment = Segment(
             url: url, file: file, offset: 0, generation: current.generation, gain: gain, loop: nil)
         next = segment
@@ -277,8 +280,18 @@ public final class AVAudioEngineBackend: AudioPlayer {
     }
 
     private func connect(for file: AVAudioFile) throws {
-        let format = file.processingFormat
-        if let connectedFormat, Self.compatible(format, connectedFormat) { return }
+        let fileFormat = file.processingFormat
+        if let connectedFileFormat, Self.compatible(fileFormat, connectedFileFormat) { return }
+        // The chain runs at the output device's rate and the player node
+        // converts the file to it. Connected at the file's rate, the
+        // mixer converted, and it took a whole number of frames for each
+        // of its render cycles: 471 for the 470.4 that 512 frames at
+        // 48 kHz are at 44.1 kHz, so such a file played 0.13 % fast
+        // (60 s in 59.93 s, measured; 2 cents sharp).
+        let deviceRate = engine.outputNode.outputFormat(forBus: 0).sampleRate
+        let format = AVAudioFormat(
+            standardFormatWithSampleRate: deviceRate > 0 ? deviceRate : fileFormat.sampleRate,
+            channels: fileFormat.channelCount) ?? fileFormat
         let wasRunning = engine.isRunning
         engine.stop()
         engine.disconnectNodeOutput(node)
@@ -288,6 +301,7 @@ public final class AVAudioEngineBackend: AudioPlayer {
         engine.connect(timePitch, to: gainStage, format: format)
         engine.connect(gainStage, to: engine.mainMixerNode, format: format)
         connectedFormat = format
+        connectedFileFormat = fileFormat
         engine.prepare()
         if wasRunning { try engine.start() }
     }
@@ -382,6 +396,9 @@ public final class AVAudioEngineBackend: AudioPlayer {
         let position = currentTime
         let wasPlaying = playing
         playing = false
+        // The new device may run at another rate.
+        connectedFileFormat = nil
+        try? connect(for: current.file)
         restart(current.with(offset: position, generation: generation, loop: current.loop))
         if wasPlaying { play() }
     }

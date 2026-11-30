@@ -1009,6 +1009,22 @@ player time, so `AVAudioEngineBackend.currentTime` read as the
 segment's start while paused (jumps and "A" while paused started from
 0); `pausedPosition` now holds it, test
 `pausedPositionStaysWherePlaybackStopped`.
+Output rate (Mac, 2026-11-30; Wave had the same): the engine's chain
+is connected at the output device's rate and the player node converts
+the file (`connect(for:)`; `connectedFileFormat` still decides what may
+follow gapless). Connected at the file's rate the mixer converted and
+took a whole number of frames per render cycle (471 for 470.4), so
+44.1 kHz on a 48 kHz output played 0.13 % fast. Measured with a
+temporary test on the backend, silent, the wall time from a seek to
+`onFinished` for 10 s and for 70 s before the end, the difference being
+60 s of file: 59.90-59.93 s before (M4A and WAV at 44.1 kHz), 60.00 s
+after, the 48 kHz copy 60.00 s either way (the first pair of a run
+comes out 24 ms short at any rate: the test's warm-up). In a trial run
+after the change: the gapless hand-over at the second it is due, 20.00 s
+of file in 20.01 s, 10.00 s at tempo 0.5, the position inside a loop.
+Not heard: every run was silent, so that the node's conversion sounds
+as the mixer's did is taken on trust. Not tried: a device change while
+playing (`outputChanged` reconnects for the new rate), macOS 12.
 Tempo per book (both apps): changing the tempo of an offered track sets
 it on every offered track of its album (`PracticeBook.setTempo(_:
 forBook:)` / `withTempo`), key, tuning and loop stay per file; reset
