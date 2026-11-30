@@ -15,6 +15,9 @@ version's section from this file as the GitHub release notes.
 
 ### Fixed
 
+- Mac: albums with the same title, artist and year, such as one record
+  in two folders, changed places in the grid from launch to launch.
+  They now stay in the order of their folders, on Android too.
 - Mac: a file whose sample rate is not the output's played slightly
   fast, a 44.1 kHz file on a 48 kHz output by 0.13 % (two cents sharp,
   an hour's album over four seconds short). It now plays at its speed.

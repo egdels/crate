@@ -399,4 +399,14 @@ class AlbumTest {
         val sorted = tracks.mapIndexed { i, t -> t.copy(albumArtistSort = "Hits Collection", compilation = i < 2) }
         assertEquals("Hits Collection", Album.group(sorted)[0].sortArtist)
     }
+
+    /** The same record in several folders: equal in artist, title and
+     *  year, so the folder decides, whatever order the tracks come in. */
+    @Test
+    fun equalAlbumsSortByTheirFolder() {
+        val folders = listOf("/m/c", "/m/a", "/m/e", "/m/b", "/m/d", "/m/f", "/m/h", "/m/g")
+        val tracks = folders.map { makeTrack("1", artist = "Artist", album = "Record", track = 1, year = 2000, folder = it) }
+        assertEquals(folders.sorted(), Album.group(tracks).map { it.folder })
+        assertEquals(folders.sorted(), Album.group(tracks.reversed()).map { it.folder })
+    }
 }

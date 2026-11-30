@@ -10,6 +10,7 @@
 //   swift run crate-scan <folder> --loudness [--concurrency N]
 //   swift run crate-scan <folder> --covers [--concurrency N]
 //   swift run crate-scan <folder> --json [--concurrency N]
+//   swift run crate-scan <folder | library.json> --parity <dir>   (see Parity.swift)
 //
 // Prints a summary and every track that is missing a field; --all prints
 // every track, --albums the albums the grouping makes of them. --concurrency overrides how many files are read at once,
@@ -253,6 +254,12 @@ func printAlbumsJSON(in folder: URL, concurrency: Int, missingCoversOnly: Bool) 
 
 // Below every declaration: a top-level constant such as `timeStamp` is
 // initialised when the code reaches its line.
+if let index = arguments.firstIndex(of: "--parity"), arguments.indices.contains(index + 1) {
+    // The folder is the first argument; the directory follows the flag.
+    try await Parity.run(
+        source: folder, directory: URL(fileURLWithPath: arguments[index + 1]), concurrency: concurrency)
+    exit(0)
+}
 if arguments.contains("--loudness") {
     try await measureLoudness(in: folder, concurrency: concurrency)
     exit(0)

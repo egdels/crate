@@ -351,4 +351,15 @@ import Testing
         #expect(albums[0].tracks.count == 2)
         #expect(albums[0].artist != Album.variousArtists)
     }
+
+    /// The same record in several folders: equal in artist, title and
+    /// year, so the folder decides, whatever order the tracks come in.
+    /// They used to come in a dictionary's order, another at each launch.
+    @Test func equalAlbumsSortByTheirFolder() {
+        let folders = ["/m/c", "/m/a", "/m/e", "/m/b", "/m/d", "/m/f", "/m/h", "/m/g"]
+        let tracks = folders.map { makeTrack("1", artist: "Artist", album: "Record", track: 1, year: 2000, folder: $0) }
+        let expected = folders.sorted()
+        #expect(Album.group(tracks).map(\.folder.path) == expected)
+        #expect(Album.group(tracks.reversed()).map(\.folder.path) == expected)
+    }
 }

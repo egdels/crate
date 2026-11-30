@@ -27,7 +27,7 @@ never sees it.
 
 ```sh
 swift build                    # whole package
-swift test                     # 181 tests, Swift Testing, needs Xcode (macro plugins); ~13 s, plays silence
+swift test                     # 182 tests, Swift Testing, needs Xcode (macro plugins); ~13 s, plays silence
 swift run crate-scan <folder>  # tag-reader check against real files, prints gaps
 swift run crate-scan <folder> --lyrics   # counts files with lyrics (USLT/SYLT, ©lyr, FLAC LYRICS, .lrc)
 swift run crate-scan <folder> --loudness # BS.1770 loudness, peak and gain per file, with the speed
@@ -42,6 +42,8 @@ scripts/tags.py [--dry-run|--local|--no-itunes|--undo <journal>] <folder>  # tag
 swift run crate-scan <folder> --json     # every album with its tracks' tags as JSON (tags.py reads it)
 scripts/sync.py [--copy] <source> <target>  # compare two copies of a collection (names Unicode-normalised:
                                # openrsync would duplicate folders with umlauts on SMB); --copy never deletes
+scripts/parity.sh <folder | library.json> [dir]  # do the Swift and the Kotlin core make the same of these
+                               # tracks? writes swift.txt and kotlin.txt and compares them with cmp
 scripts/bundle.sh              # release build -> build/Crate.app (ad-hoc signed)
 scripts/dmg.sh --universal     # -> build/Crate-<version>.dmg, what a release ships
 scripts/icon.sh                # redraw Packaging/AppIcon.icns, the README PNG and the Android icon
@@ -68,7 +70,7 @@ Android, from `android/` (needs JDK 17+, Android SDK with platform 37;
 `ANDROID_HOME` is set on this machine, Gradle 9.7 via the wrapper):
 
 ```sh
-./gradlew :core:test             # 147 JVM tests, ~2 s
+./gradlew :core:test             # 149 JVM tests, ~2 s
 CRATE_MUSIC_DIRS=~/Music/Music/Media.localized ./gradlew :core:test --tests '*TagParserTest*' -i
                                  # also runs the MP3/MP4 parsers over real files (colon-separated dirs)
 ./gradlew :app:testDebugUnitTest # 4 JVM tests in the app module (GainProcessor), ~10 s
@@ -1009,6 +1011,39 @@ player time, so `AVAudioEngineBackend.currentTime` read as the
 segment's start while paused (jumps and "A" while paused started from
 0); `pausedPosition` now holds it, test
 `pausedPositionStaysWherePlaybackStopped`.
+Parity of the two cores (2026-11-30, after Wave's wave-scan and
+CorpusCheck): `scripts/parity.sh` gives both the same tracks, read once
+by the Mac (a folder scanned now, or a saved `library.json`, which is
+only read) and written to `tracks.json`, and compares what each makes
+of them: `crate-scan --parity <dir>` (`Sources/crate-scan/Parity.swift`)
+writes `swift.txt`, the test `ParityCheck` in android/core (does nothing
+without `CRATE_PARITY=<dir>`; run with `--rerun`, Gradle does not see
+the variable) `kotlin.txt`. In them: the albums in grid order with
+title, artist, year, genre, folder, sort keys and length, their discs
+and track order, the gains (`albumMean`, `playbackGain` loose and in the
+album), the tracks with jump buttons, Recently Added (both by UTC days
+here; the Mac app itself counts local days, Android UTC ones, which the
+comparison leaves aside), and the hits of a list of searches (a fixed
+few, every album's `artist:` search and its title's first word) as
+counts and a hash of the ids. The tag readers are not compared. A new
+rule in one core belongs into both reports. First run, the developer's
+index (some 19,000 tracks, some 300 albums) and the Music app's folder:
+albums, tracks, discs, gains, jump buttons and Recently Added the same;
+two differences in the order.
+One was a fault of the Mac: albums equal in artist, title and year (the
+same record in two folders) came in the order of a Swift dictionary,
+which is another one in every process, so such tiles changed places
+from launch to launch (three runs of the report, three different
+files). Both cores now end the comparison with the folder's path, code
+point by code point (`folderPrecedes`, `compareFolders`); a test in
+both, the Swift one fails without the change. Three runs the same since.
+The other is left as it is, open: the Mac sorts names with
+`localizedStandardCompare` (the system's collation, by its language),
+Android with `naturalCompare` (folded, then by code unit), so
+punctuation ranks differently ("-" before "(" on the Mac, after it on
+Android); in that index it moves one pair of albums whose artist names
+part at such a character. To make them equal one of the two orders has
+to go; not decided.
 The clock (Mac, 2026-11-30, after Wave's `PlayClock`): the position is
 not a published value of the model but of `model.clock` (`PlayClock`,
 in the environment beside the model), which only `SeekRow` in the

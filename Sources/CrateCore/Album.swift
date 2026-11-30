@@ -217,17 +217,29 @@ public struct Album: Identifiable, Hashable, Sendable {
                 case (_?, _?):
                     let byTitle = a.0.title.localizedStandardCompare(b.0.title)
                     if byTitle != .orderedSame { return byTitle == .orderedAscending }
-                    return (a.0.album.year ?? Int.max) < (b.0.album.year ?? Int.max)
+                    let ya = a.0.album.year ?? Int.max, yb = b.0.album.year ?? Int.max
+                    if ya != yb { return ya < yb }
+                    return folderPrecedes(a.0.album, b.0.album)
                 case (nil, nil):
                     let ya = a.0.album.year ?? Int.max, yb = b.0.album.year ?? Int.max
                     if ya != yb { return ya < yb }
-                    return a.0.title.localizedStandardCompare(b.0.title) == .orderedAscending
+                    let byTitle = a.0.title.localizedStandardCompare(b.0.title)
+                    if byTitle != .orderedSame { return byTitle == .orderedAscending }
+                    return folderPrecedes(a.0.album, b.0.album)
                 }
             }
             result += ordered.map(\.0.album)
             start = end
         }
         return result
+    }
+
+    /// The last word between albums that are equal in artist, title and
+    /// year (the same record in two folders): by the folder's path, code
+    /// point by code point, as the Kotlin core does. Without it they came
+    /// in the order of a dictionary, another one at every launch.
+    static func folderPrecedes(_ a: Album, _ b: Album) -> Bool {
+        a.folder.path.unicodeScalars.lexicographicallyPrecedes(b.folder.path.unicodeScalars)
     }
 
     /// The episode number of each title when one artist's titles form a

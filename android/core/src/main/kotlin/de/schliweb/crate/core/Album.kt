@@ -194,7 +194,8 @@ data class Album(
                 val numbers = seriesNumbers(run.map { it.title }) ?: List(run.size) { null }
                 val byYear = Comparator<Keyed> { a, b ->
                     val y = (a.album.year ?: Int.MAX_VALUE).compareTo(b.album.year ?: Int.MAX_VALUE)
-                    if (y != 0) y else naturalCompare(a.title, b.title)
+                    if (y != 0) y else naturalCompare(a.title, b.title).takeIf { it != 0 }
+                        ?: compareFolders(a.album, b.album)
                 }
                 run.zip(numbers).sortedWith { (a, x), (b, y) ->
                     when {
@@ -202,13 +203,27 @@ data class Album(
                         x != null && y == null -> -1
                         x == null && y != null -> 1
                         x != null -> naturalCompare(a.title, b.title).takeIf { it != 0 }
-                            ?: (a.album.year ?: Int.MAX_VALUE).compareTo(b.album.year ?: Int.MAX_VALUE)
+                            ?: (a.album.year ?: Int.MAX_VALUE).compareTo(b.album.year ?: Int.MAX_VALUE).takeIf { it != 0 }
+                            ?: compareFolders(a.album, b.album)
                         else -> byYear.compare(a, b)
                     }
                 }.mapTo(result) { it.first.album }
                 start = end
             }
             return result
+        }
+
+        /** The last word between albums that are equal in artist, title
+         *  and year (the same record in two folders): by the folder's
+         *  path, code point by code point, as the Swift core does. */
+        internal fun compareFolders(a: Album, b: Album): Int {
+            val x = a.folder.codePoints().iterator()
+            val y = b.folder.codePoints().iterator()
+            while (x.hasNext() && y.hasNext()) {
+                val c = x.nextInt().compareTo(y.nextInt())
+                if (c != 0) return c
+            }
+            return x.hasNext().compareTo(y.hasNext())
         }
 
         /**
