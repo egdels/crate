@@ -1027,7 +1027,9 @@ the variable) `kotlin.txt`. In them: the albums in grid order with
 title, artist, year, genre, folder, sort keys and length, their discs
 and track order, the gains (`albumMean`, `playbackGain` loose and in the
 album), the tracks with jump buttons, Recently Added (by the machine's own days, as
-both apps count them since 2026-11-30; Android counted UTC days before), and the hits of a list of searches (a fixed
+both apps count them since 2026-11-30; Android counted UTC days before;
+seen on the emulator in Berlin's time: a file of 0:30 came before one
+of 23:30 the evening before, whose album sorts first), and the hits of a list of searches (a fixed
 few, every album's `artist:` search and its title's first word) as
 counts and a hash of the ids. The tag readers are not compared. A new
 rule in one core belongs into both reports. First run, the developer's
@@ -1086,8 +1088,13 @@ after, the 48 kHz copy 60.00 s either way (the first pair of a run
 comes out 24 ms short at any rate: the test's warm-up). In a trial run
 after the change: the gapless hand-over at the second it is due, 20.00 s
 of file in 20.01 s, 10.00 s at tempo 0.5, the position inside a loop.
-Not heard: every run was silent, so that the node's conversion sounds
-as the mixer's did is taken on trust. In the Monterey VM (output at 48 kHz), from the
+Not heard: every run was silent. Measured instead (2026-12-01), the
+same chain rendered offline at 48 kHz from 44.1 kHz tones, connected
+either way: the same figures for both, what is not the tone 98 to
+102 dB under it at 997 Hz, 10 and 19 kHz, the 19 kHz tone 2.6 dB down
+(the converter's filter, before as after). Offline neither way played
+fast, so this says how the conversion sounds, not that the real-time
+path is the same one. In the Monterey VM (output at 48 kHz), from the
 state file's time and position twice a second over 95 s, a line fitted:
 a 44.1 kHz WAV at 0.9996 of its speed, a 44.1 kHz M4A at 1.0000, the
 48 kHz WAV at 0.9999 (the method is good for some 0.03 %; the fault
@@ -1113,13 +1120,17 @@ slightly off (the decoder starts cold); Vorbis comes 896 frames
 Both are the system's and left alone. Not tried: real files from an
 encoder other than ffmpeg's, chained streams, R128 gain tags and the
 Opus header's output gain (neither is read, on Android neither),
-macOS 26, by ear. In the Monterey VM (12.7.6) a folder with the Ogg
+macOS 26, by ear; the system's decoding of two minutes of noise is
+ffmpeg's to 134 dB under the signal for both codecs (of a Vorbis file
+the system leaves out the first 128 frames). In the Monterey VM (12.7.6) a folder with the Ogg
 album and three other files came in with three tracks: the Ogg files
 stay out there.
 Android: a gap in the sound leaves a line in the log (Media3's
 `onAudioUnderrun`, as Wave has it): "audio underrun at x s: a buffer of
-n ms, not filled for m ms", tag `Crate`. Compiled and linted, not seen
-to fire.
+n ms, not filled for m ms", tag `Crate`. Seen on the Pixel_9a emulator
+with the playing process stopped for four seconds (`run-as <package>
+kill -STOP <pid>`, then `-CONT`; a debug build needs no root for it):
+"a buffer of 500 ms, not filled for 4202 ms".
 Tempo per book (both apps): changing the tempo of an offered track sets
 it on every offered track of its album (`PracticeBook.setTempo(_:
 forBook:)` / `withTempo`), key, tuning and loop stay per file; reset
