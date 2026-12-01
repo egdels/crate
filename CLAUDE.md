@@ -27,7 +27,7 @@ never sees it.
 
 ```sh
 swift build                    # whole package
-swift test                     # 194 tests, Swift Testing, needs Xcode (macro plugins); ~13 s, plays silence
+swift test                     # 203 tests, Swift Testing, needs Xcode (macro plugins); ~13 s, plays silence
 swift run crate-scan <folder>  # tag-reader check against real files, prints gaps
 swift run crate-scan <folder> --lyrics   # counts files with lyrics (USLT/SYLT, ©lyr, FLAC LYRICS, .lrc)
 swift run crate-scan <folder> --loudness # BS.1770 loudness, peak and gain per file, with the speed
@@ -40,6 +40,7 @@ swift run crate-scan <folder> --covers   # JSON of the albums the app shows with
 scripts/tags.py [--dry-run|--local|--no-itunes|--undo <journal>] <folder>  # tag gaps and broken values filled
                                # locally and from MusicBrainz/iTunes, journal in ~/.cache/crate-tags; mutagen in a venv there
 swift run crate-scan <folder> --json     # every album with its tracks' tags as JSON (tags.py reads it)
+swift run crate-scan <folder | file | list.txt> --repeats  # what each track plays more than once (Repeats)
 scripts/sync.py [--copy] <source> <target>  # compare two copies of a collection (names Unicode-normalised:
                                # openrsync would duplicate folders with umlauts on SMB); --copy never deletes
 scripts/parity.sh <folder | library.json> [dir]  # do the Swift and the Kotlin core make the same of these
@@ -106,7 +107,7 @@ Sources/CrateCore/    UI-free library: Track, Album, LibraryScanner,
                       PracticeSettings (+PracticeBook, PracticeStore,
                       JSON impl), Waveform, Skip, Bookmarks
                       (+BookmarksStore, JSON impl), Limiter
-                      (PeakLimiter, LimiterUnit)
+                      (PeakLimiter, LimiterUnit), Repeats
 Sources/CrateDecoders/ C target: minimp3 and dr_flac behind crate_mp3_open/
                       crate_flac_open/crate_decoder_read, for the loudness
                       analysis; the two headers are included from
@@ -1177,6 +1178,56 @@ untouched. The stream's last 5 ms come out at its end
 peaks at -18.1 dBFS played at "gain: 21.1 dB", 3 dB over the peak's
 room, with no underrun line. Not heard there, not on the Pixel 7a. The
 Linux prototype plays by the tags alone and has no limiter.
+Repeats (Mac, 2026-12-01; Android not yet): the practice panel shows
+under the outline what the track plays more than once, a row for each
+family of repeats and a block for each place it plays; a click loops
+that place and jumps to it (`RepeatsView`, `PlayerModel.repeats`,
+`loopRepeat`; read with the outline, for the open panel only, about
+0.4 s a song; nothing stored). The developer's idea, for playing and
+singing along: any passage that comes again, not only refrains.
+`Repeats` in the core: the sound as one channel at 11 kHz, the strength
+of the twelve pitch classes per quarter second (windows of 4096 every
+256 samples, compressed, each cell of length one), every cell compared
+with every other, the mean along each diagonal over 2 s, and a place
+counts where that mean is among the best 3 % both its ends could be
+laid on; runs of such places along a diagonal of 8 s and more are the
+repeats (their ends cut back by `edge`: a window passes when only part
+of it lies on the repeat), a run longer than its shift is cut into
+rounds, and repeats about the same passage make a family, five a track
+at most, those with the most places first. Tracks over 12 minutes are
+left alone (the comparison grows with the square).
+How it was found, all measured in scratch tools before anything was
+built: Wave's way (frames byte for byte) finds nothing here, a refrain
+is never the same bytes, and even the series intro an acoustic
+fingerprint found in 12 of 14 episodes shares 9 frames at most. A
+fingerprint after Haitsma and Kalker finds the same recording again
+(series intros and credits, sure; in music 6 of 79 tracks). For what is
+played again the harmony is compared. The yardstick: the collection's
+timed lyrics, where lines that come again name the refrains (some 1,650
+tracks, 300 to develop on, others held back), and a test against
+chance that needs no lyrics: the same search with the track laid
+against itself backwards, the same chords in the same amounts and
+nothing a repeat of anything. With the pitch classes smoothed over
+1.5 s and windows of 8 s (the first five designs) everything under
+20 s was chance and only 30 s and more could be trusted, which is why
+grouping, seams (Foote's novelty: no better than chance at the number
+of seams it made) and templates all stayed near 50 % of the refrains.
+Unsmoothed, in quarter seconds with a 2 s window, chance is 6 % of the
+repeats of 8 to 12 s, 1 % of 12 to 16 s and nothing beyond; the timbre
+as a second feature changed nothing, and a grid of bars is not needed
+(the bar's length came out right for only 57 % of the play-alongs that
+name their tempo; the strongest period of a play-along is a whole
+number of bars in 103 of 105, 0.05 s off the bar line). As built, on
+150 held-back songs: 69 % of the refrains' places lie inside a family,
+five families and 13 places a track, a place 9 s, its start 1.3 s off
+the lyric's line (60 % within 2 s). What the lyrics do not count:
+verses and rounds that come again with other words. Checked: tests on
+made-up cells and a made-up chord sequence in a file; a silent trial
+run with a song, a play-along and a blues (families shown, `passage
+<family> <place>` sets the loop and jumps, the shot shows rows, the
+looped block and rounds one after the other). Not heard, not clicked
+with a real pointer, not on macOS 12. The trial's command is `passage`
+because `repeat` is the repeat mode.
 Tempo per book (both apps): changing the tempo of an offered track sets
 it on every offered track of its album (`PracticeBook.setTempo(_:
 forBook:)` / `withTempo`), key, tuning and loop stay per file; reset

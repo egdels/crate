@@ -22,6 +22,7 @@ import CrateCore
 ///   upnext | lyrics | practice (each with on|off)
 ///   tempo <0.5..2> | key <semitones> | cents <n> | reset
 ///   loop <start> <end> | loop toggle | loop clear
+///   passage <family> <place> (loops that place of the repeats found)
 ///   shot <file.png> | close (the window) | quit
 @MainActor
 final class Trial {
@@ -80,7 +81,11 @@ final class Trial {
             "lyrics: \(model.lyrics == nil ? "none" : "there") pane: \(model.showsLyrics) upnext: \(model.showsUpNext) practice: \(model.showsPractice)",
             "tempo: \(practice.tempo) key: \(practice.semitones) cents: \(practice.cents) loop: \(practice.loop.map { String(format: "%.2f-%.2f", $0.start, $0.end) } ?? "-") off: \(practice.loopOff)",
             "window: \(mainWindow.map { $0.isVisible ? "shown" : "hidden" } ?? "none")",
+            "repeats: \(model.repeats.count) families, \(model.repeats.reduce(0) { $0 + $1.places.count }) places",
         ]
+        lines += model.repeats.enumerated().map { index, family in
+            "  repeat \(index): " + family.places.map { String(format: "%.2f-%.2f", $0.lowerBound, $0.upperBound) }.joined(separator: " ")
+        }
         lines += model.upcoming.prefix(5).map { "  next: \($0.track.title)" }
         lines += shownTracks.prefix(5).enumerated().map { "  \($0.offset): \($0.element.title)" }
         try? (lines.joined(separator: "\n") + "\n")
@@ -184,6 +189,8 @@ final class Trial {
             } else if numbers.count == 2 {
                 model.setLoop(PracticeLoop(start: numbers[0], end: numbers[1]))
             }
+        case "passage":
+            if numbers.count == 2 { model.loopRepeat(family: Int(numbers[0]), place: Int(numbers[1])) }
         case "shot": shot(argument)
         case "close": mainWindow?.performClose(nil)
         case "quit": NSApp.terminate(nil)

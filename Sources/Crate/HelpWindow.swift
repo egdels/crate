@@ -78,6 +78,7 @@ struct HelpView: View {
                     HelpRow("⇧⌥⌘←  ⇧⌥⌘→", "Back or forward 5 seconds, the round arrows in the panel. Inside a loop that is on, the jumps stay in the loop.")
                     HelpRow("⌘1  ⌘2", "Loop: A marks where it starts, B where it ends, at the spot playing; from then on that passage repeats without a gap and shows as a band on the wave. Or drag over the wave. A click on the wave jumps there. With a loop set, A and B move its ends.")
                     HelpRow("⌘3", "Turn the loop off and on again; A and B stay. The repeat symbol in the panel does the same and is coloured while the loop plays.")
+                    HelpRow("", "Under the wave, coloured rows show what the track plays more than once: a verse, a refrain, the rounds of a blues. Each row is one such passage, each block a place where it plays; click a block to loop it. Crate finds them by the harmony, from eight seconds up and in tracks of up to twelve minutes, and may miss some or cut them a second or two off: A and B, or a drag over the wave, set it right.")
                     HelpRow("⌘⌫", "Clear the loop, the × beside its times: A and B are gone and playback runs on to the end.")
                 }
 

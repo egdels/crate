@@ -95,6 +95,10 @@ final class PlayerModel: ObservableObject {
     @Published private(set) var loopStartMark: TimeInterval?
     /// The current track's outline; nil while it is read.
     @Published private(set) var waveform: Waveform?
+    /// What the current track plays more than once, for the practice
+    /// panel to offer as loops; empty while it is looked for, and for a
+    /// track without repeats.
+    @Published private(set) var repeats: [RepeatFamily] = []
     /// Whether the practice panel sits above the player bar. Closed until
     /// the sliders button opens it; the window keeps it across launches.
     /// The Practice menu works either way.
@@ -107,6 +111,7 @@ final class PlayerModel: ObservableObject {
                 loadWaveform(for: current)
             } else if !showsPractice, waveform == nil {
                 waveformTask?.cancel()
+                repeatsTask?.cancel()
             }
         }
     }
@@ -146,6 +151,7 @@ final class PlayerModel: ObservableObject {
     private enum Store { case favorites, history, practice, bookmarks }
     private var practiceSaveTask: Task<Void, Never>?
     private var waveformTask: Task<Void, Never>?
+    private var repeatsTask: Task<Void, Never>?
     private var ticker: Timer?
     private var artworkTask: Task<Void, Never>?
     private var lyricsTask: Task<Void, Never>?
@@ -1051,6 +1057,8 @@ final class PlayerModel: ObservableObject {
         lyrics = nil
         waveformTask?.cancel()
         waveform = nil
+        repeatsTask?.cancel()
+        repeats = []
         practice = .neutral
         loopStartMark = nil
         ticker?.invalidate()
@@ -1112,6 +1120,33 @@ final class PlayerModel: ObservableObject {
             guard let self, !Task.isCancelled, current?.id == track.id else { return }
             waveform = read
         }
+        loadRepeats(for: track)
+    }
+
+    /// With the outline, and for the open panel only: what the track
+    /// plays more than once (`Repeats`), about half a second for a song.
+    private func loadRepeats(for track: Track) {
+        repeatsTask?.cancel()
+        repeats = []
+        repeatsTask = Task { [weak self] in
+            let reading = Task.detached(priority: .utility) { try Repeats.read(track.url) }
+            let read = await withTaskCancellationHandler {
+                try? await reading.value
+            } onCancel: {
+                reading.cancel()
+            }
+            guard let self, !Task.isCancelled, current?.id == track.id else { return }
+            repeats = read ?? []
+        }
+    }
+
+    /// Loops one place of a family of repeats.
+    func loopRepeat(family: Int, place: Int) {
+        guard repeats.indices.contains(family), repeats[family].places.indices.contains(place) else { return }
+        let range = repeats[family].places[place]
+        setLoop(PracticeLoop(start: range.lowerBound, end: range.upperBound))
+        // Chosen to be heard: from its start, unless it is playing.
+        if !range.contains(currentTime) { seek(to: range.lowerBound) }
     }
 
     /// The one way the settings change: into effect, onto the screen and,

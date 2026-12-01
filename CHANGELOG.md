@@ -9,6 +9,11 @@ version's section from this file as the GitHub release notes.
 
 ### Added
 
+- Mac: the practice panel shows what a track plays more than once: a
+  verse, a refrain, the rounds of a blues. Under the outline each such
+  passage has a row and a block for every place it plays; a click
+  loops that place. Found by the harmony, so a refrain sung again
+  counts, from eight seconds up, in tracks of up to twelve minutes.
 - Mac: Ogg Vorbis and Opus files (.ogg, .oga, .opus) are scanned and
   played where macOS reads them, which macOS 27 does and macOS 12 does
   not. Scan the folders again to see them.

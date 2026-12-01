@@ -14,6 +14,10 @@ struct PracticePanel: View {
         VStack(spacing: 8) {
             WaveformView()
                 .frame(height: 64)
+            if !model.repeats.isEmpty {
+                RepeatsView()
+                    .frame(height: CGFloat(model.repeats.count) * RepeatsView.rowHeight)
+            }
             // Only the tempo slider gives way when the window is narrow.
             HStack(spacing: 16) {
                 tempo
@@ -249,5 +253,52 @@ struct WaveformView: View {
         }
         context.fill(done, with: .color(.accentColor))
         context.fill(ahead, with: .color(.secondary.opacity(0.45)))
+    }
+}
+
+/// What the track plays more than once, under its outline: a row for
+/// each family of repeats, a block for each place it plays. A click on
+/// a block loops that place.
+struct RepeatsView: View {
+    static let rowHeight: CGFloat = 9
+    private static let tints: [Color] = [.orange, .green, .purple, .teal, .pink]
+
+    @EnvironmentObject private var model: PlayerModel
+
+    var body: some View {
+        GeometryReader { geometry in
+            let duration = max(model.duration, 0.001)
+            Canvas { context, size in
+                for (row, family) in model.repeats.enumerated() {
+                    let tint = Self.tints[row % Self.tints.count]
+                    for place in family.places {
+                        let rect = CGRect(
+                            x: place.lowerBound / duration * size.width, y: CGFloat(row) * Self.rowHeight + 1,
+                            width: max(2, (place.upperBound - place.lowerBound) / duration * size.width - 1),
+                            height: Self.rowHeight - 3)
+                        // The place the loop is on stands out.
+                        let looped = model.practice.loop.map {
+                            abs($0.start - place.lowerBound) < 0.01 && abs($0.end - place.upperBound) < 0.01
+                        } ?? false
+                        context.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(tint.opacity(looped ? 1 : 0.55)))
+                    }
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                // A tap that knows where it landed needs macOS 13; a drag
+                // of no length does on 12.
+                DragGesture(minimumDistance: 0).onEnded { value in
+                    guard abs(value.translation.width) < 4, abs(value.translation.height) < 4 else { return }
+                    let row = Int(value.location.y / Self.rowHeight)
+                    guard model.repeats.indices.contains(row) else { return }
+                    let time = Double(value.location.x / max(geometry.size.width, 1)) * duration
+                    if let place = model.repeats[row].places.firstIndex(where: { $0.contains(time) }) {
+                        model.loopRepeat(family: row, place: place)
+                    }
+                }
+            )
+        }
+        .help("Passages that come again, one colour for each. Click one to loop it")
     }
 }

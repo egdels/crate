@@ -11,6 +11,7 @@
 //   swift run crate-scan <folder> --covers [--concurrency N]
 //   swift run crate-scan <folder> --json [--concurrency N]
 //   swift run crate-scan <folder | library.json> --parity <dir>   (see Parity.swift)
+//   swift run crate-scan <folder | file | list.txt> --repeats [--concurrency N]
 //
 // Prints a summary and every track that is missing a field; --all prints
 // every track, --albums the albums the grouping makes of them. --concurrency overrides how many files are read at once,
@@ -24,7 +25,9 @@
 // would show without a cover (no embedded picture in their first tracks,
 // no image in the folder), with their tracks; scripts/covers.py reads it.
 // --json prints every album that way, with all tags; scripts/tags.py
-// reads it.
+// reads it. --repeats prints what each track plays more than once
+// (`Repeats`): per file the time it took and its families, each a list
+// of start-end in seconds; a .txt names the files, one a line.
 
 import AVFoundation
 import CrateCore
@@ -182,6 +185,42 @@ func countLyrics(in folder: URL, concurrency: Int) async throws {
     }
 }
 
+func findRepeats(in source: URL, concurrency: Int) async throws {
+    let files: [URL]
+    var isDirectory: ObjCBool = false
+    FileManager.default.fileExists(atPath: source.path, isDirectory: &isDirectory)
+    if isDirectory.boolValue {
+        files = try LibraryScanner().scan(source).map(\.url).sorted { $0.path < $1.path }
+    } else if source.pathExtension.lowercased() == "txt" {
+        files = try String(contentsOf: source, encoding: .utf8).split(separator: "\n").map { URL(fileURLWithPath: String($0)) }
+    } else {
+        files = [source]
+    }
+    var lines = [String](repeating: "", count: files.count)
+    await withTaskGroup(of: (Int, String).self) { group in
+        var next = 0
+        func enqueue() {
+            guard next < files.count else { return }
+            let index = next
+            next += 1
+            group.addTask {
+                let t0 = Date()
+                let families = (try? Repeats.read(files[index])) ?? []
+                let text = families.map { family in
+                    family.places.map { String(format: "%.2f-%.2f", $0.lowerBound, $0.upperBound) }.joined(separator: ",")
+                }.joined(separator: "|")
+                return (index, String(format: "%@\t%.2f\t%@", files[index].path, Date().timeIntervalSince(t0), text))
+            }
+        }
+        for _ in 0..<max(1, concurrency) { enqueue() }
+        for await (index, line) in group {
+            lines[index] = line
+            enqueue()
+        }
+    }
+    for line in lines { print(line) }
+}
+
 func measureLoudness(in folder: URL, concurrency: Int) async throws {
     let started = Date()
     let files = try LibraryScanner().scan(folder).map(\.url).sorted { $0.path < $1.path }
@@ -261,6 +300,10 @@ if let index = arguments.firstIndex(of: "--parity"), arguments.indices.contains(
     // The folder is the first argument; the directory follows the flag.
     try await Parity.run(
         source: folder, directory: URL(fileURLWithPath: arguments[index + 1]), concurrency: concurrency)
+    exit(0)
+}
+if arguments.contains("--repeats") {
+    try await findRepeats(in: folder, concurrency: concurrency)
     exit(0)
 }
 if arguments.contains("--loudness") {
