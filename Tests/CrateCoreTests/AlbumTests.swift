@@ -364,6 +364,21 @@ import Testing
     }
 
     /// The Kotlin core's test of the same name: the two must agree.
+    /// Where Swift and Kotlin would part, or the order would go in a
+    /// circle; the same cases are in the Kotlin tests.
+    @Test func naturalOrderIsTheSameOrderForOddNames() {
+        // digits of another script are numbers too: no circle
+        #expect(naturalCompare("10", "a") < 0)
+        #expect(naturalCompare("１", "a") < 0)
+        #expect(naturalCompare("１", "10") < 0)
+        #expect(naturalCompare("Vol. ٣", "Vol. 12") < 0)
+        // a capital sigma at a word's end
+        #expect(naturalCompare("ΟΔΟΣ", "οδος") < 0)
+        #expect(naturalCompare("ΟΔΟΣ Β", "οδοσ α") > 0)
+        // a joiner behind a letter that is folded
+        #expect(naturalCompare("Ø\u{200C}", "p") < 0)
+    }
+
     @Test func naturalOrderComparesNumbersByValue() {
         #expect(["track 11", "Track 10", "Track 2"].sorted { naturalCompare($0, $1) < 0 } == ["Track 2", "Track 10", "track 11"])
         #expect(naturalCompare("a", "B") < 0)

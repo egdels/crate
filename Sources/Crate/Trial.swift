@@ -6,8 +6,8 @@ import CrateCore
 
 /// For trying the app out from a script, only with CRATE_HOME set: the
 /// app then keeps everything under that folder (index, favorites, queue,
-/// covers, ...) beside the real data, stays out of Now Playing and the
-/// defaults, carries out the lines written to `$CRATE_HOME/command` and
+/// covers, ...) beside the real data, stays out of Now Playing and
+/// leaves its own key in the defaults alone, carries out the lines written to `$CRATE_HOME/command` and
 /// says twice a second in `$CRATE_HOME/state` what it shows and plays.
 /// CRATE_VOLUME=0 keeps it silent, CRATE_BACKGROUND leaves the window
 /// behind the others.
@@ -118,7 +118,8 @@ final class Trial {
     private func run(_ line: String) {
         let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
         let argument = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespaces) : ""
-        let numbers = argument.split(separator: " ").compactMap { Double($0) }
+        // "nan" and "inf" are numbers to the parser and a trap for what takes them.
+        let numbers = argument.split(separator: " ").compactMap { Double($0) }.filter { $0.isFinite && abs($0) < 1e9 }
         let row = Int(argument).flatMap { shownTracks.indices.contains($0) ? $0 : nil }
         let model = model
         switch parts.first {

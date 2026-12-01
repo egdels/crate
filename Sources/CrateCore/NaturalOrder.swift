@@ -62,17 +62,32 @@ private func foldedForSorting(_ text: String) -> String {
         default: scalars.append(scalar)
         }
     }
-    var folded = ""
-    for character in String(scalars).lowercased() {
-        switch character {
-        case "ß": folded += "ss"
-        case "ø": folded += "o"
-        case "æ": folded += "ae"
-        case "œ": folded += "oe"
-        case "ł": folded += "l"
-        case "đ": folded += "d"
-        default: folded.append(character)
+    // Scalar by scalar, as Kotlin goes char by char: by characters a
+    // letter with a joiner behind it would be another character. The
+    // final sigma as the sigma it is (Kotlin's lowercasing makes one of
+    // a capital at a word's end, Swift's does not), and the digits of
+    // every script as 0 to 9: runs of digits go by their value, and
+    // "１" as a letter beside "1" as a number made a circle of
+    // "10" < "a" < "１" < "10".
+    var folded = String.UnicodeScalarView()
+    for scalar in String(scalars).lowercased().unicodeScalars {
+        switch scalar {
+        case "ß": folded.append(contentsOf: "ss".unicodeScalars)
+        case "ø": folded.append("o")
+        case "æ": folded.append(contentsOf: "ae".unicodeScalars)
+        case "œ": folded.append(contentsOf: "oe".unicodeScalars)
+        case "ł": folded.append("l")
+        case "đ": folded.append("d")
+        case "ς": folded.append("σ")
+        default:
+            // Only what fits one UTF-16 unit, as on Android.
+            if scalar.value > 0x39, scalar.value <= 0xFFFF, scalar.properties.generalCategory == .decimalNumber,
+               let value = scalar.properties.numericValue, value >= 0, value <= 9 {
+                folded.append(Unicode.Scalar(UInt8(0x30 + Int(value))))
+            } else {
+                folded.append(scalar)
+            }
         }
     }
-    return folded
+    return String(folded)
 }

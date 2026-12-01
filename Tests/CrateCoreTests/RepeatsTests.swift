@@ -85,13 +85,39 @@ import Testing
         #expect(try Repeats.stripes(data, count: count).isEmpty)
     }
 
-    @Test func aTrackOnOneChordIsNotAllRepeats() throws {
+    @Test func aTrackOnOneChordHasNoRepeats() throws {
         // Every cell the same: nothing stands out from anything.
         let row = [Float](repeating: 1 / Float(12).squareRoot(), count: 12)
         let data = (0..<240).flatMap { _ in row }
-        let families = Repeats.families(try Repeats.stripes(data, count: 240), count: 240)
-        // Whatever it makes of it, it must come back, and with few families.
-        #expect(families.count <= Repeats.most)
+        #expect(try Repeats.stripes(data, count: 240).isEmpty)
+    }
+
+    @Test func silenceIsNoRepeatOfItself() throws {
+        // A passage, 20 s of digital silence, the passage again, more silence.
+        var (data, count) = cells([("A", 48), ("B", 80), ("A", 48), ("C", 80)])
+        for cell in 48..<128 { for k in 0..<12 { data[cell * 12 + k] = 0 } }
+        for cell in 176..<256 { for k in 0..<12 { data[cell * 12 + k] = 0 } }
+        let families = Repeats.families(try Repeats.stripes(data, count: count), count: count)
+        #expect(families.count == 1)
+        let places = try #require(families.first).places
+        #expect(places.count == 2)
+        #expect(abs(places[0].lowerBound - 0) <= 0.5 && abs(places[1].lowerBound - 32) <= 0.5)
+    }
+
+    @Test func aShortRiffGoingRoundGivesPlacesOfEightSecondsAndMore() throws {
+        // 2.5 s played sixteen times: rounds of 10 s, not of 2.5.
+        let (data, count) = cells([("I", 30)] + Array(repeating: ("A", 10), count: 16) + [("O", 30)])
+        let families = Repeats.families(try Repeats.stripes(data, count: count), count: count)
+        #expect(!families.isEmpty)
+        for family in families {
+            for place in family.places {
+                #expect(place.upperBound - place.lowerBound >= Double(Repeats.least) * Repeats.cell)
+            }
+        }
+        // whole riffs: every place is a multiple of 2.5 s long
+        let first = try #require(families.first)
+        let length = first.places[0].upperBound - first.places[0].lowerBound
+        #expect(abs(length / 2.5 - (length / 2.5).rounded()) < 0.01)
     }
 
     /// A real file: chords of three tones, two seconds each, in the form
@@ -117,6 +143,19 @@ import Testing
         }
         let url = directory.url.appendingPathComponent("form.wav")
         try AVAudioFile(forWriting: url, settings: format.settings).write(from: buffer)
+
+        // The same music on the right channel only, the left silent:
+        // one channel of a file is not the file.
+        let stereo = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2)!
+        let both = AVAudioPCMBuffer(pcmFormat: stereo, frameCapacity: AVAudioFrameCount(frames))!
+        both.frameLength = AVAudioFrameCount(frames)
+        for frame in 0..<frames {
+            both.floatChannelData![0][frame] = 0
+            both.floatChannelData![1][frame] = samples[frame]
+        }
+        let right = directory.url.appendingPathComponent("right.wav")
+        try AVAudioFile(forWriting: right, settings: stereo.settings).write(from: both)
+        #expect(try Repeats.read(right) == Repeats.read(url))
 
         let families = try Repeats.read(url)
         let places = try #require(families.first).places

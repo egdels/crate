@@ -705,7 +705,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val found = try {
                 withContext(Dispatchers.Default) {
                     try {
-                        MediaCodecAudio.repeats(app, track)?.also { app.repeats.put(track, it) }
+                        // Shown also when they could not be kept (a full disk).
+                        MediaCodecAudio.repeats(app, track)?.also { runCatching { app.repeats.put(track, it) } }
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Exception) {

@@ -40,8 +40,7 @@ internal fun String?.trimmedOrNull(): String? = this?.trim()?.takeIf { it.isNotE
 
 /**
  * Lowercased with diacritics stripped, so "Señorita" and "senorita"
- * compare equal. The stand-in for Foundation's localized standard
- * comparison.
+ * compare equal.
  */
 fun String.foldedForSearch(): String =
     Normalizer.normalize(this, Normalizer.Form.NFD)
@@ -53,17 +52,32 @@ fun String.foldedForSearch(): String =
 
 private val COMBINING_MARKS = Regex("\\p{M}+")
 
-/** [foldedForSearch] plus the letters without a decomposition that the
- *  Mac's collation sorts as their base letters ("Øystein" under O,
- *  "Æther" as "ae", "Łódź" under L). Only for sorting: the Mac's search
- *  does not match "oystein" with "Øystein" either. */
+/** [foldedForSearch] plus the letters without a decomposition that
+ *  sort as their base letters ("Øystein" under O, "Æther" as "ae",
+ *  "Łódź" under L), the final sigma as the sigma it is (lowercasing
+ *  makes one of a capital at a word's end here and not on the Mac), and
+ *  the digits of every script as 0 to 9: [naturalCompare] takes runs of
+ *  digits by their value, and "１" as a letter beside "1" as a number
+ *  made a circle of "10" < "a" < "１" < "10". Only for sorting: the
+ *  search does not match "oystein" with "Øystein". The Swift core's
+ *  `foldedForSorting` is the same, step for step. */
 private fun String.foldedForSorting(): String {
     val folded = foldedForSearch()
-    if (folded.none { it in SORT_FOLDS }) return folded
+    if (folded.none { it in SORT_FOLDS || it == FINAL_SIGMA || (it > '9' && it.isDigit()) }) return folded
     val out = StringBuilder(folded.length + 2)
-    for (c in folded) out.append(SORT_FOLDS[c] ?: c)
+    for (c in folded) {
+        val fold = SORT_FOLDS[c]
+        when {
+            fold != null -> out.append(fold)
+            c == FINAL_SIGMA -> out.append('σ')
+            c > '9' && c.isDigit() -> out.append('0' + Character.digit(c, 10))
+            else -> out.append(c)
+        }
+    }
     return out.toString()
 }
+
+private const val FINAL_SIGMA = 'ς'
 
 private val SORT_FOLDS = mapOf('ø' to "o", 'æ' to "ae", 'œ' to "oe", 'ł' to "l", 'đ' to "d")
 

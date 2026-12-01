@@ -33,6 +33,7 @@
 #define BRIDGE 2            // cells a run may miss
 #define LEAST 32            // the shortest repeat, in cells (8 s)
 #define EDGE 0.3f
+#define FLAT 0.1f           // how far a row's best places must beat its middle one
 #define MOST 5              // families a track gets at most
 #define RATIO 0.6
 #define SHARE 0.7
@@ -56,7 +57,9 @@ static void release(repeats *r) {
 }
 
 static repeats *repeats_open(int rate, int channels) {
-    if (rate < 8000 || rate > 384000 || channels <= 0 || channels > 64) return NULL;
+    // Not under 11025 Hz: dealing samples out is no way to make more of
+    // them (the sums come out uneven). Such files get no repeats.
+    if (rate < 11025 || rate > 384000 || channels <= 0 || channels > 64) return NULL;
     repeats *r = calloc(1, sizeof(repeats));
     if (!r) return NULL;
     r->step = rate / RATE;
@@ -266,9 +269,18 @@ static int find_stripes(const float *cells, int n, stripes *kept) {
     float *along = malloc(sizeof(float) * (size_t) side * (size_t) side);
     float *bar = malloc(sizeof(float) * (size_t) side);
     float *row = malloc(sizeof(float) * (size_t) (n > side ? n : side));
+    int *silent_before = malloc(sizeof(int) * (size_t) (n + 1));
     stripes found = {0};
-    int ok = likeness && along && bar && row;
+    int ok = likeness && along && bar && row && silent_before;
     if (ok) {
+        // Silence is like nothing, itself included: a place that lies
+        // mostly in digital silence is no repeat.
+        silent_before[0] = 0;
+        for (int c = 0; c < n; c++) {
+            int any = 0;
+            for (int k = 0; k < 12; k++) if (cells[c * 12 + k] != 0) any = 1;
+            silent_before[c + 1] = silent_before[c] + (any ? 0 : 1);
+        }
         // How alike any two cells are.
         for (int i = 0; i < n; i++) {
             for (int j = i; j < n; j++) {
@@ -302,13 +314,19 @@ static int find_stripes(const float *cells, int n, stripes *kept) {
             if (m == 0) continue;
             qsort(row, (size_t) m, sizeof(float), by_value);
             int at = (int) ((double) (m - 1) * QUANTILE);
-            bar[i] = row[at < m - 1 ? at : m - 1];
+            // Where the best places are hardly better than the usual
+            // one (a held chord, a drone) the bar says nothing, and
+            // nothing passes it.
+            float best = row[at < m - 1 ? at : m - 1], middle = row[m / 2];
+            if (best - middle >= FLAT * (1 - middle) && best - middle > 1e-5f) bar[i] = best;
         }
         for (int lag = w; lag <= last && ok; lag++) {
             int start = -1, previous = -1;
             for (int i = 0; i <= last - lag && ok; i++) {
                 float value = along[(size_t) i * side + i + lag];
                 if (value < bar[i] || value < bar[i + lag]) continue;
+                if ((silent_before[i + w] - silent_before[i]) * 2 > w) continue;
+                if ((silent_before[i + lag + w] - silent_before[i + lag]) * 2 > w) continue;
                 if (start < 0 || i - previous > BRIDGE) {
                     ok = close_run(&found, along, bar, side, lag, start, previous, row);
                     start = i;
@@ -331,7 +349,7 @@ static int find_stripes(const float *cells, int n, stripes *kept) {
             if (!taken) ok = push(kept, s);
         }
     }
-    free(likeness); free(along); free(bar); free(row); free(found.items);
+    free(likeness); free(along); free(bar); free(row); free(silent_before); free(found.items);
     return ok;
 }
 
@@ -354,10 +372,12 @@ static int by_start(const void *a, const void *b) {
 
 typedef struct { place *places; int count, length; } family;
 
+// Most places first, then the longer passage, then the earlier one.
 static int by_places(const void *a, const void *b) {
     const family *x = a, *y = b;
     if (x->count != y->count) return y->count - x->count;
-    return y->length - x->length;
+    if (x->length != y->length) return y->length - x->length;
+    return x->places[0].start - y->places[0].start;
 }
 
 // Stripes about the same passage make one family. Writes, into `out`:
@@ -369,13 +389,16 @@ static int find_families(const stripes *found, int n, double *out, int out_cap) 
     family *result = NULL;
     int families = 0, ok = 1;
     // A run longer than its shift lies on itself: the track goes round
-    // there. Its rounds are the passages, one after the other.
+    // there. Its rounds are the passages, one after the other; a round
+    // shorter than the shortest repeat is taken several times over
+    // until it is long enough.
     for (int i = 0; i < found->count && ok; i++) {
         stripe s = found->items[i];
         if (s.lag >= s.length) { ok = push(&left, s); continue; }
-        int rounds = (s.lag + s.length) / s.lag;
-        for (int round = 0; round < rounds - 1 && ok; round++) {
-            ok = push(&left, (stripe) {s.start + round * s.lag, s.lag, s.lag});
+        int round = s.lag * ((LEAST + s.lag - 1) / s.lag);
+        int rounds = (s.lag + s.length) / round;
+        for (int index = 0; index < rounds - 1 && ok; index++) {
+            ok = push(&left, (stripe) {s.start + index * round, round, round});
         }
     }
     if (ok && left.count > 0) {
@@ -465,6 +488,7 @@ static int repeats_finish(repeats *r, double *out, int out_cap) {
     float *cells = chroma(r->samples, r->count, &n);
     free(r->samples);
     r->samples = NULL;
+    r->failed = 1;   // nothing more may be added, nor asked a second time
     if (!cells) return 0;
     stripes found = {0};
     int written = 0;

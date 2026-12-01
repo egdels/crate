@@ -17,11 +17,13 @@ import java.nio.ByteBuffer
  * also turns quiet tracks up. A measured gain may lift a file's peak
  * over full scale by `ReplayGain.LIMITER_REACH`; the [PeakLimiter] takes
  * that back around the loudest samples and passes everything else as it
- * is, 5 ms late. Every sample goes through it, at any gain: a path
- * around it would be 5 ms ahead, and a change of gain between two files
- * would skip or repeat that much. Other sample formats pass through
- * untouched (the processor reports itself inactive for them), so an odd
- * file still plays, only unlevelled.
+ * is. Every sample goes through it, at any gain. It holds the sound back
+ * by 5 ms; that delay is taken off each stream's start and the frames
+ * still in it are put out at the stream's end, so a stream comes out as
+ * long as it went in and two that follow each other join without a gap.
+ * Other sample formats pass through untouched (the processor reports
+ * itself inactive for them), so an odd file still plays, only
+ * unlevelled.
  */
 @UnstableApi
 class GainProcessor : BaseAudioProcessor() {
@@ -33,6 +35,16 @@ class GainProcessor : BaseAudioProcessor() {
     private var limiter: PeakLimiter? = null
     private var limiterRate = 0
     private var scratch = FloatArray(0)
+
+    /** Frames still to be left out at a stream's start: the limiter's
+     *  delay comes out first, and it is nothing of the stream. */
+    private var lead = 0
+
+    /** The stream's last frames, still in the limiter when its end is
+     *  told: handed out by [getOutput] once what was put out before
+     *  has been taken. */
+    private var tailPending = false
+    private var tailDone = false
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat =
         if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT) inputAudioFormat else AudioProcessor.AudioFormat.NOT_SET
@@ -49,11 +61,17 @@ class GainProcessor : BaseAudioProcessor() {
         } else {
             current.reset()
         }
+        lead = limiter?.delay ?: 0
+        tailPending = false
+        tailDone = false
     }
 
     override fun onReset() {
         limiter = null
         scratch = FloatArray(0)
+        lead = 0
+        tailPending = false
+        tailDone = false
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -63,8 +81,7 @@ class GainProcessor : BaseAudioProcessor() {
         // file in 0.6.0. Nothing to do, nothing to output.
         val limiter = limiter
         val channels = limiter?.channels ?: 1
-        val samples = inputBuffer.remaining() / 2
-        val frames = samples / channels
+        val frames = inputBuffer.remaining() / 2 / channels
         if (frames == 0) {
             // Less than a frame cannot be played; drop it rather than loop forever.
             inputBuffer.position(inputBuffer.limit())
@@ -76,22 +93,46 @@ class GainProcessor : BaseAudioProcessor() {
         for (i in 0 until count) scratch[i] = inputBuffer.short * f
         inputBuffer.position(inputBuffer.limit())
         limiter?.process(scratch, 0, frames)
-        write(count)
+        // As many frames go out as came in: the delay is taken off the
+        // stream's start and its last frames follow at its end.
+        val skipped = minOf(lead, frames)
+        lead -= skipped
+        if (skipped < frames) write(skipped * channels, count)
     }
 
-    /** The limiter still holds the stream's last 5 ms. */
+    /** Told again and again while a processor in front has ended (the
+     *  pipeline does that on every pass): only the first time counts,
+     *  and nothing is put out here. The buffer put out last may not be
+     *  taken yet, and putting out another would wipe it. */
     override fun onQueueEndOfStream() {
-        val limiter = limiter ?: return
-        val count = limiter.delay * limiter.channels
-        if (scratch.size < count) scratch = FloatArray(count)
-        scratch.fill(0f, 0, count)
-        limiter.process(scratch, 0, limiter.delay)
-        write(count)
+        if (!tailDone) tailPending = true
     }
 
-    private fun write(count: Int) {
-        val out = replaceOutputBuffer(count * 2)
-        for (i in 0 until count) out.putShort(scratch[i].toInt().coerceIn(-32768, 32767).toShort())
+    override fun getOutput(): ByteBuffer {
+        if (tailPending && super.isEnded()) {
+            tailPending = false
+            tailDone = true
+            val limiter = limiter
+            // A stream shorter than the delay has that much less to come.
+            val frames = if (limiter == null) 0 else limiter.delay - lead
+            lead = 0
+            if (limiter != null && frames > 0) {
+                val count = limiter.delay * limiter.channels
+                if (scratch.size < count) scratch = FloatArray(count)
+                scratch.fill(0f, 0, count)
+                limiter.process(scratch, 0, limiter.delay)
+                write((limiter.delay - frames) * limiter.channels, count)
+            }
+        }
+        return super.getOutput()
+    }
+
+    override fun isEnded(): Boolean = super.isEnded() && !tailPending
+
+    /** The samples of [scratch] from [from] up to [until] as 16-bit output. */
+    private fun write(from: Int, until: Int) {
+        val out = replaceOutputBuffer((until - from) * 2)
+        for (i in from until until) out.putShort(scratch[i].toInt().coerceIn(-32768, 32767).toShort())
         out.flip()
     }
 

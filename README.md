@@ -88,9 +88,11 @@ What the package does:
   them as thumbnails (`ArtworkReader`, `ArtworkCache`)
 - **Search** titles, artists, albums, composers and genres (`SearchQuery`)
 - **Level loudness** from ReplayGain or iTunes Sound Check tags, or from
-  its own BS.1770 measurement of untagged files, limited by the peak,
-  through a gain stage separate from the volume (`ReplayGain`,
-  `LoudnessMeter`, `LoudnessAnalyzer`)
+  its own BS.1770 measurement of untagged files, limited by the peak
+  (a measured gain may pass it by 3 dB, which a limiter takes back
+  around the loudest samples), through a gain stage separate from the
+  volume (`ReplayGain`, `LoudnessMeter`, `LoudnessAnalyzer`,
+  `PeakLimiter`)
 - **Lyrics** from `.lrc`/`.txt` files beside the track or in a `lyrics`
   folder, or from the tags, timed or plain (`Lyrics`, `FileLyricsSource`)
 - **Favorites** as a set of track paths in a small file of its own, so
@@ -98,7 +100,8 @@ What the package does:
 - **Practice** settings per file, tempo, key, tuning and an A-B loop,
   in a small file of their own (`PracticeSettings`), played through
   `AVAudioUnitTimePitch` and a sample-accurate loop in the engine, and
-  a track's outline for the waveform (`Waveform`)
+  a track's outline for the waveform (`Waveform`), with the passages
+  it plays more than once to pick as loops (`Repeats`)
 
 Formats are whatever AVFoundation decodes: MP3, AAC/M4A (including M4B
 audiobooks), FLAC, ALAC, WAV, AIFF, CAF. Ogg Vorbis and Opus where the system reads them

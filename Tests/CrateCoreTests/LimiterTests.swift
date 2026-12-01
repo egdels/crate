@@ -62,6 +62,20 @@ import Testing
         #expect(abs(output[60_000 + delay] - input[60_000]) < 1e-3)
     }
 
+    /// After a peak the sound is the input again, to the bit, for the
+    /// rest of the stream: the gain comes all the way back to 1.
+    @Test func afterAPeakTheSoundIsUntouchedAgain() {
+        for rate in [44_100.0, 48_000.0, 192_000.0] {
+            var input = tone(0.9, frames: Int(rate) * 4, rate: rate)
+            input[Int(rate) / 2] = 1.4
+            let output = run([input], rate: rate)[0]
+            let delay = PeakLimiter(sampleRate: rate, channels: 1).delay
+            // two seconds after the peak, to the end
+            let from = Int(rate) * 5 / 2
+            #expect(Array(output[(from + delay)...]) == Array(input[from..<(input.count - delay)]))
+        }
+    }
+
     @Test func theGainNeverJumps() {
         var input = [Float](repeating: 0.5, count: 48_000)
         input[10_000] = 2

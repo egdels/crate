@@ -27,7 +27,7 @@ never sees it.
 
 ```sh
 swift build                    # whole package
-swift test                     # 203 tests, Swift Testing, needs Xcode (macro plugins); ~13 s, plays silence
+swift test                     # 207 tests, Swift Testing, needs Xcode (macro plugins); ~13 s, plays silence
 swift run crate-scan <folder>  # tag-reader check against real files, prints gaps
 swift run crate-scan <folder> --lyrics   # counts files with lyrics (USLT/SYLT, ©lyr, FLAC LYRICS, .lrc)
 swift run crate-scan <folder> --loudness # BS.1770 loudness, peak and gain per file, with the speed
@@ -71,10 +71,10 @@ Android, from `android/` (needs JDK 17+, Android SDK with platform 37;
 `ANDROID_HOME` is set on this machine, Gradle 9.7 via the wrapper):
 
 ```sh
-./gradlew :core:test             # 164 JVM tests, ~2 s
+./gradlew :core:test             # 166 JVM tests, ~2 s
 CRATE_MUSIC_DIRS=~/Music/Music/Media.localized ./gradlew :core:test --tests '*TagParserTest*' -i
                                  # also runs the MP3/MP4 parsers over real files (colon-separated dirs)
-./gradlew :app:testDebugUnitTest # 6 JVM tests in the app module (GainProcessor), ~10 s
+./gradlew :app:testDebugUnitTest # 11 JVM tests in the app module (GainProcessor, also through Media3's pipeline), ~10 s
 ./gradlew :app:assembleDebug     # -> app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:lintDebug         # must stay at zero errors (CI runs it)
 ./gradlew :app:assembleRelease   # R8; unsigned without RELEASE_KEYSTORE_PATH etc.
@@ -107,7 +107,8 @@ Sources/CrateCore/    UI-free library: Track, Album, LibraryScanner,
                       PracticeSettings (+PracticeBook, PracticeStore,
                       JSON impl), Waveform, Skip, Bookmarks
                       (+BookmarksStore, JSON impl), Limiter
-                      (PeakLimiter, LimiterUnit), Repeats
+                      (PeakLimiter, LimiterUnit), Repeats, NaturalOrder
+                      (naturalCompare, the Kotlin one)
 Sources/CrateDecoders/ C target: minimp3 and dr_flac behind crate_mp3_open/
                       crate_flac_open/crate_decoder_read, for the loudness
                       analysis; the two headers are included from
@@ -182,7 +183,9 @@ android/core/   Kotlin/JVM, package de.schliweb.crate.core: Track (uri +
                 (meter, histogram, store, analyzer; MediaCodecAudio
                 in the app decodes), WavAudio (PCM straight from a
                 WAV), PracticeSettings, Waveform
-                (+WaveformBuilder, FileWaveformCache)
+                (+WaveformBuilder, FileWaveformCache), PeakLimiter,
+                Repeats (parse, FileRepeatsCache; the search itself
+                is the app's repeats.c)
 android/app/    de.schliweb.crate: CrateApplication (owns Library and
                 ArtworkCache), PlayerViewModel (the only UI state),
                 MainActivity, ui/CrateScreen (grid + detail, two panes
@@ -192,7 +195,7 @@ android/app/    de.schliweb.crate: CrateApplication (owns Library and
                 FLAC via FlacMetadata), library/ArtworkCache (+reader),
                 library/NativeDecoders (Mp3Decoder = minimp3,
                 FlacDecoder = dr_flac, NativeAnalysis = analysis.c,
-                through JNI; src/main/cpp, libcrateaudio: the app's
+                NativeRepeats = repeats.c, through JNI; src/main/cpp, libcrateaudio: the app's
                 one piece of native code, NDK 28 + CMake),
                 playback/PlaybackService (MediaSessionService + ExoPlayer,
                 ArtworkBitmapLoader resolves crate://album/<key>)
@@ -356,7 +359,10 @@ THIRD-PARTY-NOTICES.md, CHANGELOG.md).
 Trial runs (2026-11-30, after Wave's): with `CRATE_HOME` set the app
 keeps everything under that folder (index, favorites, queue, practice,
 `Artwork/`; the file names of Application Support), stays out of Now
-Playing and the user's defaults, carries out the lines written to
+Playing and does not touch its own key in the defaults (AppKit still
+writes the window's and the split view's frames: into the domain
+"Crate" for the binary started by its path, into the installed app's
+when it is the bundle's binary), carries out the lines written to
 `$CRATE_HOME/command` (`add <folder>`, `select <part of a title>`,
 `play <row>`, `seek <s>`, `tempo`, `loop <a> <b>`, `upnext on`,
 `shot <file.png>`, `quit`, ...: the list is the header of `Trial.swift`)
@@ -1138,9 +1144,12 @@ measured gain may lift a file's peak over full scale by 3 dB
 (`ReplayGain.limiterReach`, in `TrackLoudness.gain` and `albumGain`;
 tags keep the peak as their bound), and `PeakLimiter` behind the gain
 stage takes that back: the gain each sample needs to stay at full
-scale, the least of it over 5 ms ahead, let up again over 150 ms and
-averaged over the 5 ms, one gain for all channels; what stays under
-full scale comes out bit for bit, 5 ms late. `LimiterUnit` is an
+scale, the least of it over 5 ms ahead, let up again with a time
+constant of 150 ms (and by one step of a float a frame at least, so
+that it reaches 1 again: without that it stood at 0.9998 for the rest
+of the stream) and averaged over the 5 ms, one gain for all channels;
+what stays under full scale comes out bit for bit, 5 ms late, also
+after a peak once the gain is back. `LimiterUnit` is an
 AUAudioUnit subclass registered in the process and made with
 `AVAudioUnitEffect(audioComponentDescription:)`; its render block
 holds a state object, not the unit, and allocates nothing. Why: counted
@@ -1168,16 +1177,29 @@ are started as trial runs on copies of one `CRATE_HOME`. Not tried:
 macOS 12.
 Android: the Kotlin core has the same `PeakLimiter` (interleaved
 floats, the ceiling in the samples' own unit) and `LIMITER_REACH`, and
-`GainProcessor` runs every sample through it, at any gain: a path
-around it would be 5 ms ahead, and a change of gain between two files
-would skip or repeat that much. Full scale there is 32768, so a file
-that reaches the most negative sample at unity gain comes out
-untouched. The stream's last 5 ms come out at its end
-(`onQueueEndOfStream`), a seek drops what the limiter held
-(`onFlush`). On the Pixel_9a emulator a made file of -44.5 LUFS with
+`GainProcessor` runs every sample through it, at any gain. Full scale
+there is 32768, so a file that reaches the most negative sample at
+unity gain comes out untouched. The limiter's 5 ms are taken off each
+stream's start and the frames still in it follow at its end, so a
+stream comes out as long as it went in and two join without a gap; a
+seek drops what the limiter held (`onFlush`). The end is the trap
+(found by the review, see below): Media3's pipeline calls
+`queueEndOfStream` on a processor on every pass while the one in front
+of it has ended, and the sink tells the end while it may still hold
+part of the last output. So `onQueueEndOfStream` only notes the end,
+once, and the tail is made in `getOutput` when the base has nothing
+left to give (`TrimmingAudioProcessor` does it so). The first version
+wrote the tail in `onQueueEndOfStream`: behind another active
+processor (trimming, for most MP3s and M4As) every call put out 5 ms
+of silence, the stream never ended and the next track never started;
+alone it wiped what the sink had not written yet and added 5 ms at
+every join. The tests drive it through `AudioProcessingPipeline` as
+the sink does. On the Pixel_9a emulator a made file of -44.5 LUFS with
 peaks at -18.1 dBFS played at "gain: 21.1 dB", 3 dB over the peak's
-room, with no underrun line. Not heard there, not on the Pixel 7a. The
-Linux prototype plays by the tags alone and has no limiter.
+room, with no underrun line; after the repair three MP3s of 12 s each
+(LAME, so with trimming) played through, the hand-overs at 12 and
+24 s. Not heard there, not on the Pixel 7a. The Linux prototype plays
+by the tags alone and has no limiter.
 Repeats (both apps, 2026-12-01): the practice panel shows
 under the outline what the track plays more than once, a row for each
 family of repeats and a block for each place it plays; a click loops
@@ -1193,9 +1215,18 @@ counts where that mean is among the best 3 % both its ends could be
 laid on; runs of such places along a diagonal of 8 s and more are the
 repeats (their ends cut back by `edge`: a window passes when only part
 of it lies on the repeat), a run longer than its shift is cut into
-rounds, and repeats about the same passage make a family, five a track
+rounds (a round under 8 s taken several times over until it is that
+long: a riff of 2 s gave rows of tiny blocks that crowded the verses
+out), and repeats about the same passage make a family, five a track
 at most, those with the most places first. Tracks over 12 minutes are
-left alone (the comparison grows with the square).
+left alone (the comparison grows with the square). All channels are
+mixed before anything else (AVAudioConverter asked for one channel
+takes the first and drops the rest; the first version, and every
+figure measured with it, went by the left channel alone). A place that
+lies mostly in digital silence is no repeat (silence is like nothing,
+itself included, and a pause of ten seconds was a family of its own,
+and the first), and a row whose best places hardly beat its middle one
+(a held tone) passes nothing.
 How it was found, all measured in scratch tools before anything was
 built: Wave's way (frames byte for byte) finds nothing here, a refrain
 is never the same bytes, and even the series intro an acoustic
@@ -1217,10 +1248,11 @@ repeats of 8 to 12 s, 1 % of 12 to 16 s and nothing beyond; the timbre
 as a second feature changed nothing, and a grid of bars is not needed
 (the bar's length came out right for only 57 % of the play-alongs that
 name their tempo; the strongest period of a play-along is a whole
-number of bars in 103 of 105, 0.05 s off the bar line). As built, on
-150 held-back songs: 69 % of the refrains' places lie inside a family,
-five families and 13 places a track, a place 9 s, its start 1.3 s off
-the lyric's line (60 % within 2 s). What the lyrics do not count:
+number of bars in 103 of 105, 0.05 s off the bar line). As built and
+repaired, on 150 held-back songs: 75 % of the refrains' places lie
+inside a family (76 % for Android's C), four families and ten places a
+track, a place 11 s, its start 1.3 s off the lyric's line (58 % within
+2 s), no place under 8 s. What the lyrics do not count:
 verses and rounds that come again with other words. Checked: tests on
 made-up cells and a made-up chord sequence in a file; a silent trial
 run with a song, a play-along and a blues (families shown, `passage
@@ -1245,12 +1277,41 @@ command line tool (`-DCRATE_REPEATS_CLI`, PCM from ffmpeg on stdin): on
 the very same samples it gives Swift's families place for place; with
 its own resampling of 44.1 kHz stereo the families differ in detail on
 most tracks (the bar a place has to reach is a quantile) and score the
-same, 72 % against Swift's 69 % on the 150 held-back songs; 0.4 s for
-a song of 4:46. On the Pixel_9a emulator: a play-along 2 families and
+same (76 % against Swift's 75 % on the 150 held-back songs); 0.4 s for
+a song of 4:46. It takes no rate under 11025 Hz (dealing samples out
+makes no more of them), and a search that fails for good (such a
+rate, a track longer than its tags said) is kept as "no repeats", or
+the whole file would be decoded again at every opening. Built with
+`-ffp-contract=off` like analysis.c, so that every ABI sums alike.
+Once `finish` runs it cannot be stopped (a second or two for the
+longest track). On the Pixel_9a emulator: a play-along 2 families and
 14 places in 0.65 s, a song 5 and 13 in 0.45 s, the rows in the sheet,
 a tap on a round set the loop (1:46-2:37) and jumped into it, the
 second opening answered from the cache, no underrun line. Not on the
 Pixel 7a, not heard.
+Review (2026-12-01, five agents over the fifteen commits since 0.18.0,
+each finding checked before it was acted on): one fault that would
+have stopped Android at every track's end (the limiter's tail, above;
+the emulator check before it had never played to an end), the repeats
+read from one channel, silence and held tones taken for repeats,
+places under the 8 s the help promised, a limiter gain that never came
+back to 1, the last track's repeats left in the Mac model with the
+panel closed, more than 8 channels refused by the Mac's limiter unit
+(now 64), Ogg FLAC listed without a length (now unreadable: an Ogg
+file without a length is none), `naturalCompare` going in a circle
+where digits of two scripts meet and parting from Kotlin at a final
+sigma (both folds now map every script's digits to 0-9 and the final
+sigma to sigma, scalar by scalar), the chain's format not forgotten on
+an output change with nothing loaded, "nan" crashing a trial. All
+repaired, with a test each where one could be written. Left as they
+are: a family can chain passages that only overlap (seen on made-up
+chords), the trial counts a command as done when it has only been
+started (`add`, `rescan`), the Info.plist names the Ogg type on every
+macOS, two albums of one folder with the same sort title still tie,
+nothing in the repository runs repeats.c or the parity check by
+itself. Lessons: a check that never reaches the end of a track says
+nothing about the end; a figure is only as good as the path the sound
+took to it; a test that cannot fail is none.
 Tempo per book (both apps): changing the tempo of an offered track sets
 it on every offered track of its album (`PracticeBook.setTempo(_:
 forBook:)` / `withTempo`), key, tuning and loop stay per file; reset

@@ -331,7 +331,8 @@ extension ReplayGain {
     /// or more, too quiet on headphones. -14 (the streaming services) was
     /// rejected: they reach it with a limiter that works all the time,
     /// and at -14 the peak capped 42 % of the music and 85 % of the
-    /// spoken word in a real collection (-16: 22 % and 39 %). Crate's
+    /// spoken word in the 2,000 files counted then (-16: 22 % and 39 %;
+    /// the whole collection later, see `limiterReach`: 12 % and 46 %). Crate's
     /// limiter only helps the files the peak holds back, by 3 dB at
     /// most (`limiterReach`).
     /// ReplayGain tags keep their own -18 reference: they are stored

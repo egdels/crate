@@ -151,8 +151,9 @@ object MediaCodecAudio {
         })
 
     /** What the track plays more than once, for the practice sheet
-     *  (`repeats.c`); null without the native library or for a track
-     *  longer than the search takes, empty for one without repeats. */
+     *  (`repeats.c`); null without the native library, for a track the
+     *  tags call longer than the search takes, or when the file could
+     *  not be decoded; empty for one without repeats. */
     suspend fun repeats(context: Context, track: Track): List<RepeatFamily>? {
         if (!NativeDecoder.available || track.duration > Repeats.LONGEST) return null
         return decodeFile(context, track, object : PcmTarget<List<RepeatFamily>> {
@@ -180,8 +181,12 @@ object MediaCodecAudio {
                 failed = !NativeRepeats.addMono(native, mono, frames)
             }
 
-            override val result: List<RepeatFamily>?
-                get() = if (native == 0L || failed) null else NativeRepeats.finish(native)?.let(Repeats::parse)
+            // A rate the search does not take, or a track that turned
+            // out longer than its tags said, has no repeats, and that
+            // is an answer to keep: null would decode the whole file
+            // again every time the sheet opens.
+            override val result: List<RepeatFamily>
+                get() = if (native == 0L || failed) emptyList() else Repeats.parse(NativeRepeats.finish(native))
 
             override fun close() {
                 if (native != 0L) NativeRepeats.close(native)

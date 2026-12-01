@@ -402,12 +402,14 @@ public final class AVAudioEngineBackend: AudioPlayer {
     /// The output device changed (headphones in, Bluetooth out): the
     /// engine stops and forgets the node's clock. Resume at the same spot.
     private func outputChanged() {
+        // The new device may run at another rate: also when nothing is
+        // loaded now, or the next file of the old format would keep the
+        // chain as it is.
+        connectedFileFormat = nil
         guard let current else { return }
         let position = currentTime
         let wasPlaying = playing
         playing = false
-        // The new device may run at another rate.
-        connectedFileFormat = nil
         try? connect(for: current.file)
         restart(current.with(offset: position, generation: generation, loop: current.loop))
         if wasPlaying { play() }

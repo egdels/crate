@@ -111,7 +111,13 @@ final class PlayerModel: ObservableObject {
                 loadWaveform(for: current)
             } else if !showsPractice, waveform == nil {
                 waveformTask?.cancel()
+            }
+            // The search runs for the open panel only: stopped when it
+            // closes, taken up again when it opens.
+            if !showsPractice {
                 repeatsTask?.cancel()
+            } else if waveform != nil, let current, repeatsID != current.id {
+                loadRepeats(for: current)
             }
         }
     }
@@ -152,6 +158,9 @@ final class PlayerModel: ObservableObject {
     private var practiceSaveTask: Task<Void, Never>?
     private var waveformTask: Task<Void, Never>?
     private var repeatsTask: Task<Void, Never>?
+    /// The track `repeats` was found for; nil while it is looked for
+    /// or was not looked for at all.
+    private var repeatsID: Track.ID?
     private var ticker: Timer?
     private var artworkTask: Task<Void, Never>?
     private var lyricsTask: Task<Void, Never>?
@@ -1059,6 +1068,7 @@ final class PlayerModel: ObservableObject {
         waveform = nil
         repeatsTask?.cancel()
         repeats = []
+        repeatsID = nil
         practice = .neutral
         loopStartMark = nil
         ticker?.invalidate()
@@ -1109,6 +1119,11 @@ final class PlayerModel: ObservableObject {
     private func loadWaveform(for track: Track) {
         waveformTask?.cancel()
         waveform = nil
+        // Another track: the last one's repeats are not this one's,
+        // with the panel closed too.
+        repeatsTask?.cancel()
+        repeats = []
+        repeatsID = nil
         guard showsPractice else { return }
         waveformTask = Task { [weak self] in
             let reading = Task.detached(priority: .userInitiated) { try Waveform.read(track.url) }
@@ -1128,6 +1143,7 @@ final class PlayerModel: ObservableObject {
     private func loadRepeats(for track: Track) {
         repeatsTask?.cancel()
         repeats = []
+        repeatsID = nil
         repeatsTask = Task { [weak self] in
             let reading = Task.detached(priority: .utility) { try Repeats.read(track.url) }
             let read = await withTaskCancellationHandler {
@@ -1137,6 +1153,7 @@ final class PlayerModel: ObservableObject {
             }
             guard let self, !Task.isCancelled, current?.id == track.id else { return }
             repeats = read ?? []
+            repeatsID = track.id
         }
     }
 

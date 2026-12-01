@@ -28,15 +28,16 @@ public struct RepeatFamily: Equatable, Sendable {
 /// 3 % best places both of its ends could be laid on, which is what
 /// keeps a track that sits on one chord from being all repeats.
 ///
-/// Why these numbers: measured on some 600 songs and play-alongs, with
+/// Why these numbers: measured on some 650 songs and play-alongs, with
 /// the same search run on each track laid against itself backwards (the
 /// same chords in the same amounts, and nothing a repeat of anything).
 /// What that finds is chance: 6 % of the repeats of 8 to 12 s, 1 % of
 /// those of 12 to 16 s, none to speak of beyond. With the harmony
 /// smoothed over a second and a half and compared in windows of 8 s, as
 /// first tried, everything under 20 s was chance. Against the refrains
-/// that timed lyrics show (lines that come again), 70 % of their places
-/// lie inside a family, with two or three families a track.
+/// that timed lyrics show (lines that come again), on 150 songs held
+/// back from the tuning, 75 % of their places lie inside a family, with
+/// four families and ten places a track.
 public enum Repeats {
     /// The length of one step of the comparison, in seconds.
     public static let cell: TimeInterval = 0.25
@@ -57,6 +58,10 @@ public enum Repeats {
     /// How far below the likeness inside a run its ends may lie, as a
     /// share of the way down to what a place has to reach at all.
     static let edge: Float = 0.3
+    /// By how much the best places of a row must beat its middle one
+    /// for the row to count, as a share of what the middle one lacks
+    /// to being the same.
+    static let flat: Float = 0.1
     /// How many families a track gets at most.
     static let most = 5
     /// Two repeats are about the same passage if their lengths are
@@ -81,12 +86,19 @@ public enum Repeats {
         return families(try stripes(cells, count: count), count: count)
     }
 
-    /// The file as one channel at 11 kHz: all the harmony needs.
+    /// The file as one channel at 11 kHz: all the harmony needs. The
+    /// channels are mixed here: a converter asked for one channel takes
+    /// the first and drops the rest, and a record with the band on the
+    /// right would be silence.
     static func mono(_ file: AVAudioFile) throws -> [Float] {
         let source = file.processingFormat
-        guard let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false),
-              let converter = AVAudioConverter(from: source, to: target),
+        let channels = Int(source.channelCount)
+        guard channels > 0,
+              let mixed = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: source.sampleRate, channels: 1, interleaved: false),
+              let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false),
+              let converter = AVAudioConverter(from: mixed, to: target),
               let input = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: 1 << 15),
+              let mix = AVAudioPCMBuffer(pcmFormat: mixed, frameCapacity: 1 << 15),
               let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: 1 << 13)
         else { return [] }
         var samples: [Float] = []
@@ -99,13 +111,25 @@ public enum Repeats {
                 if ended { state.pointee = .endOfStream; return nil }
                 // A read that fails after some sound is the file's end
                 // (an MP3's length is an estimate).
-                if (try? file.read(into: input)) == nil || input.frameLength == 0 {
+                guard (try? file.read(into: input)) != nil, input.frameLength > 0,
+                      let data = input.floatChannelData, let sum = mix.floatChannelData?[0]
+                else {
                     ended = true
                     state.pointee = .endOfStream
                     return nil
                 }
+                let frames = Int(input.frameLength)
+                let scale = 1 / Float(channels)
+                for i in 0..<frames {
+                    var value: Float = 0
+                    // What is no number counts as silence: it would
+                    // spoil every sum it comes into.
+                    for c in 0..<channels where data[c][i].isFinite { value += data[c][i] }
+                    sum[i] = value * scale
+                }
+                mix.frameLength = input.frameLength
                 state.pointee = .haveData
-                return input
+                return mix
             }
             if output.frameLength > 0, let data = output.floatChannelData {
                 samples.append(contentsOf: UnsafeBufferPointer(start: data[0], count: Int(output.frameLength)))
@@ -212,9 +236,24 @@ public enum Repeats {
             }
             guard m > 0 else { continue }
             vDSP_vsort(&row, vDSP_Length(m), 1)
-            bar[i] = row[min(m - 1, Int(Double(m - 1) * quantile))]
+            // Where the best places are hardly better than the usual
+            // one (a held chord, a drone) the bar says nothing, and
+            // nothing passes it.
+            let best = row[min(m - 1, Int(Double(m - 1) * quantile))]
+            let middle = row[m / 2]
+            if best - middle >= flat * (1 - middle), best - middle > 1e-5 { bar[i] = best }
         }
         try Task.checkCancellation()
+        // Silence is like nothing, itself included: a place that lies
+        // mostly in digital silence is no repeat. Without this a pause
+        // of ten seconds was a family of its own, and the first.
+        var silentBefore = [Int](repeating: 0, count: n + 1)
+        for c in 0..<n {
+            var any = false
+            for k in 0..<12 where cells[c * 12 + k] != 0 { any = true }
+            silentBefore[c + 1] = silentBefore[c] + (any ? 0 : 1)
+        }
+        func silent(_ i: Int) -> Bool { (silentBefore[i + w] - silentBefore[i]) * 2 > w }
         var found: [Stripe] = []
         var values: [Float] = []
         for lag in w...last {
@@ -241,7 +280,7 @@ public enum Repeats {
             }
             for i in 0...(last - lag) {
                 let value = along[i * side + i + lag]
-                guard value >= bar[i], value >= bar[i + lag] else { continue }
+                guard value >= bar[i], value >= bar[i + lag], !silent(i), !silent(i + lag) else { continue }
                 if start < 0 || i - previous > bridge {
                     close()
                     start = i
@@ -274,13 +313,18 @@ public enum Repeats {
         // A run longer than its shift lies on itself: the track goes
         // round there, every `lag` cells the same again. Its rounds are
         // the passages, one after the other, not two long stretches that
-        // cover each other.
+        // cover each other. A round shorter than the shortest repeat
+        // (a riff of two seconds) is taken several times over until it
+        // is long enough: tiny blocks are no use as loops and crowded
+        // the verses out of the rows.
         var left: [Stripe] = []
         for stripe in stripes {
             guard stripe.lag < stripe.length else { left.append(stripe); continue }
-            let rounds = (stripe.lag + stripe.length) / stripe.lag
-            for round in 0..<(rounds - 1) {
-                left.append(Stripe(start: stripe.start + round * stripe.lag, lag: stripe.lag, length: stripe.lag))
+            let round = stripe.lag * ((least + stripe.lag - 1) / stripe.lag)
+            let rounds = (stripe.lag + stripe.length) / round
+            guard rounds >= 2 else { continue }
+            for index in 0..<(rounds - 1) {
+                left.append(Stripe(start: stripe.start + index * round, lag: round, length: round))
             }
         }
         left.sort { $0.length != $1.length ? $0.length > $1.length : ($0.lag, $0.start) < ($1.lag, $1.start) }
@@ -316,7 +360,12 @@ public enum Repeats {
             }
             if !known { result.append((places, seed.length)) }
         }
-        result.sort { $0.places.count != $1.places.count ? $0.places.count > $1.places.count : $0.length > $1.length }
+        // Most places first, then the longer passage, then the earlier one.
+        result.sort {
+            if $0.places.count != $1.places.count { return $0.places.count > $1.places.count }
+            if $0.length != $1.length { return $0.length > $1.length }
+            return $0.places[0].start < $1.places[0].start
+        }
         return result.prefix(most).map { family in
             RepeatFamily(places: family.places.map {
                 (Double($0.start) * cell)...(Double(min($0.start + $0.length, n)) * cell)

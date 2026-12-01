@@ -19,6 +19,9 @@ import Foundation
 public struct AVFoundationMetadataReader: MetadataReader {
     public init() {}
 
+    /// An Ogg file whose sound the system cannot read.
+    public struct NoSound: Error {}
+
     public func read(_ url: URL) async throws -> TrackMetadata {
         // FLAC goes through its own parser: AVFoundation on macOS 12 sees
         // none of its tags, and the file format is trivial to read.
@@ -27,6 +30,13 @@ public struct AVFoundationMetadataReader: MetadataReader {
         }
         let asset = AVURLAsset(url: url)
         let (duration, common, all) = try await asset.load(.duration, .commonMetadata, .metadata)
+        // The system knows the Ogg container and not every codec in it:
+        // Ogg FLAC (the usual .oga) opens with its tags and no length,
+        // and played as nothing, skipped without a word. No length, no
+        // track.
+        if LibraryScanner.oggExtensions.contains(url.pathExtension.lowercased()), !(duration.seconds > 0) {
+            throw NoSound()
+        }
 
         var meta = TrackMetadata(duration: duration.seconds.isFinite ? duration.seconds : 0)
         // Containers that carry Vorbis-style comments (key space "vorb",

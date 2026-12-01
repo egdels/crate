@@ -109,8 +109,16 @@ public final class PeakLimiter: @unchecked Sendable {
             }
             let least = leastValue[head]
 
-            // Down at once, up slowly.
-            held = least < held ? least : min(1 - (1 - held) * releaseFactor, least)
+            // Down at once, up slowly: a share of the way back to 1 with
+            // each frame, and one step of a float at least. Close to 1
+            // that share is less than a float can tell, and the gain
+            // stood still at 0.9998 for the rest of the stream.
+            if least < held {
+                held = least
+            } else if held < 1 {
+                let risen = 1 - (1 - held) * releaseFactor
+                held = min(risen > held ? risen : held.nextUp, least)
+            }
 
             // The mean over the window: every value in it is at most what
             // the frame now leaving the delay needs.
@@ -153,7 +161,7 @@ public final class LimiterUnit: AUAudioUnit, @unchecked Sendable {
 
     /// What the render block works with; it must not hold the unit.
     private final class State: @unchecked Sendable {
-        static let maxChannels = 8
+        static let maxChannels = 64
         var limiter: PeakLimiter?
         var input: AVAudioPCMBuffer?
         let own = UnsafeMutablePointer<UnsafeMutableRawPointer?>.allocate(capacity: maxChannels)

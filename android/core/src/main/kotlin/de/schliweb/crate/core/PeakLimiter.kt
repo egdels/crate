@@ -23,7 +23,7 @@ import kotlin.math.min
  * Made once per stream; [process] allocates nothing.
  *
  * @param ceiling full scale in the samples' own unit (1 for floats,
- *   32767 for 16-bit values held in floats).
+ *   32768 for 16-bit values held in floats).
  */
 class PeakLimiter(sampleRate: Int, channels: Int, private val ceiling: Float = 1f) {
     val channels: Int = max(channels, 1)
@@ -89,8 +89,16 @@ class PeakLimiter(sampleRate: Int, channels: Int, private val ceiling: Float = 1
             }
             val least = leastValue[head]
 
-            // Down at once, up slowly.
-            held = if (least < held) least else min(1 - (1 - held) * releaseFactor, least)
+            // Down at once, up slowly: a share of the way back to 1 with
+            // each frame, and one step of a float at least. Close to 1
+            // that share is less than a float can tell, and the gain
+            // stood still at 0.9998 for the rest of the stream.
+            if (least < held) {
+                held = least
+            } else if (held < 1f) {
+                val risen = 1 - (1 - held) * releaseFactor
+                held = min(if (risen > held) risen else Math.nextUp(held), least)
+            }
 
             // The mean over the window: every value in it is at most what
             // the frame now leaving the delay needs.

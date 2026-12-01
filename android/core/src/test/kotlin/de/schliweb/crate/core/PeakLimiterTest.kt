@@ -61,6 +61,20 @@ class PeakLimiterTest {
         assertTrue(abs(output[60_000 + delay] - input[60_000]) < 1e-3f)
     }
 
+    /** After a peak the sound is the input again, to the bit, for the
+     *  rest of the stream: the gain comes all the way back to 1. */
+    @Test
+    fun afterAPeakTheSoundIsUntouchedAgain() {
+        for (rate in listOf(44_100, 48_000, 192_000)) {
+            val input = tone(0.9f, rate * 4, rate)
+            input[rate / 2] = 1.4f
+            val output = run(input, rate)
+            val delay = PeakLimiter(rate, 1).delay
+            val from = rate * 5 / 2
+            assertContentEquals(input.copyOfRange(from, input.size - delay), output.copyOfRange(from + delay, output.size))
+        }
+    }
+
     @Test
     fun bothChannelsGetTheSameGain() {
         val frames = 20_000

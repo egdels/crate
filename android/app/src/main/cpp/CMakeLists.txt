@@ -8,3 +8,6 @@ target_compile_options(crateaudio PRIVATE -O3)
 # The meter's sums have to be the Kotlin ones to the bit: no fused
 # multiply-add.
 set_source_files_properties(analysis.c PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
+# The repeats' bars are quantiles: one bit more or less moves a place
+# over or under them, so the sums are the same on every ABI.
+set_source_files_properties(repeats.c PROPERTIES COMPILE_OPTIONS -ffp-contract=off)

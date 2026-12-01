@@ -304,6 +304,22 @@ class AlbumTest {
         assertEquals("Jazz", Album.group(tagged)[0].genre)
     }
 
+    /** Where Swift and Kotlin would part, or the order would go in a
+     *  circle; the same cases are in the Swift tests. */
+    @Test
+    fun naturalOrderIsTheSameOrderForOddNames() {
+        // digits of another script are numbers too: no circle
+        assertTrue(naturalCompare("10", "a") < 0)
+        assertTrue(naturalCompare("１", "a") < 0)
+        assertTrue(naturalCompare("１", "10") < 0)
+        assertTrue(naturalCompare("Vol. ٣", "Vol. 12") < 0)
+        // a capital sigma at a word's end
+        assertTrue(naturalCompare("ΟΔΟΣ", "οδος") < 0)
+        assertTrue(naturalCompare("ΟΔΟΣ Β", "οδοσ α") > 0)
+        // a joiner behind a letter that is folded
+        assertTrue(naturalCompare("Ø\u200C", "p") < 0)
+    }
+
     @Test
     fun naturalOrderComparesNumbersByValue() {
         assertEquals(listOf("Track 2", "Track 10", "track 11"), listOf("track 11", "Track 10", "Track 2").sortedWith(::naturalCompare))
