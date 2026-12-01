@@ -70,10 +70,10 @@ Android, from `android/` (needs JDK 17+, Android SDK with platform 37;
 `ANDROID_HOME` is set on this machine, Gradle 9.7 via the wrapper):
 
 ```sh
-./gradlew :core:test             # 150 JVM tests, ~2 s
+./gradlew :core:test             # 158 JVM tests, ~2 s
 CRATE_MUSIC_DIRS=~/Music/Music/Media.localized ./gradlew :core:test --tests '*TagParserTest*' -i
                                  # also runs the MP3/MP4 parsers over real files (colon-separated dirs)
-./gradlew :app:testDebugUnitTest # 4 JVM tests in the app module (GainProcessor), ~10 s
+./gradlew :app:testDebugUnitTest # 6 JVM tests in the app module (GainProcessor), ~10 s
 ./gradlew :app:assembleDebug     # -> app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:lintDebug         # must stay at zero errors (CI runs it)
 ./gradlew :app:assembleRelease   # R8; unsigned without RELEASE_KEYSTORE_PATH etc.
@@ -1132,7 +1132,7 @@ n ms, not filled for m ms", tag `Crate`. Seen on the Pixel_9a emulator
 with the playing process stopped for four seconds (`run-as <package>
 kill -STOP <pid>`, then `-CONT`; a debug build needs no root for it):
 "a buffer of 500 ms, not filled for 4202 ms".
-Limiter (Mac, 2026-12-01; Android not yet, it plays as before): a
+Limiter (both apps, 2026-12-01): a
 measured gain may lift a file's peak over full scale by 3 dB
 (`ReplayGain.limiterReach`, in `TrackLoudness.gain` and `albumGain`;
 tags keep the peak as their bound), and `PeakLimiter` behind the gain
@@ -1160,9 +1160,23 @@ alone and of the unit in an engine rendered offline; a silent trial run
 with five such files (gains 3 dB over the peak's room or at the
 target, no error); the release build playing through it at 3.8 % of a
 core with the window open, as before, and 1.8 % with it closed (1.0
-before). Not heard. To compare by ear the state before is built in a
-second worktree and both are started as trial runs on copies of one
-`CRATE_HOME`.
+before). Heard by the developer on a radio play 9 dB short, before and
+after ("I like it"; 3 dB louder, so not a comparison at one level). To
+compare by ear the state before is built in a second worktree and both
+are started as trial runs on copies of one `CRATE_HOME`. Not tried:
+macOS 12.
+Android: the Kotlin core has the same `PeakLimiter` (interleaved
+floats, the ceiling in the samples' own unit) and `LIMITER_REACH`, and
+`GainProcessor` runs every sample through it, at any gain: a path
+around it would be 5 ms ahead, and a change of gain between two files
+would skip or repeat that much. Full scale there is 32768, so a file
+that reaches the most negative sample at unity gain comes out
+untouched. The stream's last 5 ms come out at its end
+(`onQueueEndOfStream`), a seek drops what the limiter held
+(`onFlush`). On the Pixel_9a emulator a made file of -44.5 LUFS with
+peaks at -18.1 dBFS played at "gain: 21.1 dB", 3 dB over the peak's
+room, with no underrun line. Not heard there, not on the Pixel 7a. The
+Linux prototype plays by the tags alone and has no limiter.
 Tempo per book (both apps): changing the tempo of an offered track sets
 it on every offered track of its album (`PracticeBook.setTempo(_:
 forBook:)` / `withTempo`), key, tuning and loop stay per file; reset

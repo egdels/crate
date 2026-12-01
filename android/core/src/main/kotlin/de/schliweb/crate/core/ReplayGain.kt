@@ -23,7 +23,8 @@ object ReplayGain {
     /** What Crate's own measurements level to: -16 LUFS, about where
      *  Apple's Sound Check plays, 2 dB above ReplayGain 2.0's -18 (too
      *  quiet on headphones). Not -14: the streaming services reach that
-     *  with a limiter, and here the peak would cap most quiet files.
+     *  with a limiter that works all the time; Crate's only helps the
+     *  files the peak holds back, by [LIMITER_REACH] at most.
      *  ReplayGain tags keep their own -18 reference: they are stored
      *  already limited, without the peak, so 2 dB more could clip.
      *  See ReplayGain.target in the Swift core. */
@@ -40,11 +41,18 @@ object ReplayGain {
     fun peak(text: String): Double? =
         text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
 
+    /** By how much a gain may lift the peak over full scale where a
+     *  limiter follows ([PeakLimiter]): that much it takes back around
+     *  the loudest samples, and no more. See ReplayGain.limiterReach in
+     *  the Swift core for the figures behind the 3 dB. */
+    const val LIMITER_REACH = 3.0
+
     /** The gain, capped so that the peak sample stays below full scale
-     *  when the peak is known, and kept inside the range either way. */
-    fun limited(gain: Double, peak: Double?): Double {
+     *  when the peak is known, or passes it by no more than [reach], and
+     *  kept inside the range either way. */
+    fun limited(gain: Double, peak: Double?, reach: Double = 0.0): Double {
         var limited = gain
-        if (peak != null && peak > 0) limited = min(limited, -20 * log10(peak))
+        if (peak != null && peak > 0) limited = min(limited, -20 * log10(peak) + reach)
         return min(max(limited, MIN_DB), MAX_DB)
     }
 

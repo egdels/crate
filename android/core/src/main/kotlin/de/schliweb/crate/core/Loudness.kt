@@ -281,8 +281,9 @@ class LoudnessHistogram(bins: Map<Int, Bin> = emptyMap()) {
 @Serializable
 data class TrackLoudness(val loudness: Double? = null, val peak: Double, val histogram: LoudnessHistogram) {
     /** The gain that brings the track to [ReplayGain.TARGET], limited
-     *  by the peak so nothing clips. null for silence. */
-    val gain: Double? get() = loudness?.let { ReplayGain.limited(ReplayGain.TARGET - it, peak) }
+     *  by the peak and what the player's limiter may take back. null
+     *  for silence. */
+    val gain: Double? get() = loudness?.let { ReplayGain.limited(ReplayGain.TARGET - it, peak, ReplayGain.LIMITER_REACH) }
 
     companion object {
         /** The album gain over several tracks' blocks and the loudest peak. */
@@ -290,7 +291,9 @@ data class TrackLoudness(val loudness: Double? = null, val peak: Double, val his
             val histogram = LoudnessHistogram()
             var peak = 0.0
             for (track in tracks) { histogram.merge(track.histogram); peak = max(peak, track.peak) }
-            return histogram.integratedLoudness?.let { ReplayGain.limited(ReplayGain.TARGET - it, peak) }
+            return histogram.integratedLoudness?.let {
+                ReplayGain.limited(ReplayGain.TARGET - it, peak, ReplayGain.LIMITER_REACH)
+            }
         }
     }
 }
