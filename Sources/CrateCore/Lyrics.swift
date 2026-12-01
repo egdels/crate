@@ -203,6 +203,13 @@ public struct FileLyricsSource: LyricsSource {
                 }
             }
         }
+        // Vorbis comments (Ogg): no identifier, the key is the name.
+        for item in items {
+            guard let key = item.key as? String, ["LYRICS", "UNSYNCEDLYRICS", "UNSYNCED LYRICS"].contains(key.uppercased()) else { continue }
+            if let text = try? await item.load(.stringValue), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return text
+            }
+        }
         return nil
     }
 }

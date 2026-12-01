@@ -100,7 +100,10 @@ func taggedLyrics(_ url: URL) async -> (kinds: [LyricsFinding.Kind], text: Strin
         case .id3MetadataUnsynchronizedLyric: kind = .uslt
         case .id3MetadataSynchronizedLyric: kind = .sylt
         case .iTunesMetadataLyrics: kind = .lyr
-        default: kind = nil
+        default:
+            // Ogg: a Vorbis comment, the key is its name.
+            let name = (item.key as? String)?.uppercased() ?? ""
+            kind = ["LYRICS", "UNSYNCEDLYRICS", "UNSYNCED LYRICS"].contains(name) ? .vorbis : nil
         }
         guard let kind, !kinds.contains(kind) else { continue }
         kinds.append(kind)

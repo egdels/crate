@@ -21,6 +21,7 @@
 				<string>com.apple.protected-mpeg-4-audio-b</string>
 				<string>public.aac-audio</string>
 				<string>org.xiph.flac</string>
+				<string>org.xiph.ogg-audio</string>
 				<string>com.microsoft.waveform-audio</string>
 				<string>public.aiff-audio</string>
 				<string>public.aifc-audio</string>

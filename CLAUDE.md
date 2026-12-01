@@ -27,7 +27,7 @@ never sees it.
 
 ```sh
 swift build                    # whole package
-swift test                     # 184 tests, Swift Testing, needs Xcode (macro plugins); ~13 s, plays silence
+swift test                     # 185 tests, Swift Testing, needs Xcode (macro plugins); ~13 s, plays silence
 swift run crate-scan <folder>  # tag-reader check against real files, prints gaps
 swift run crate-scan <folder> --lyrics   # counts files with lyrics (USLT/SYLT, ©lyr, FLAC LYRICS, .lrc)
 swift run crate-scan <folder> --loudness # BS.1770 loudness, peak and gain per file, with the speed
@@ -1081,6 +1081,28 @@ of file in 20.01 s, 10.00 s at tempo 0.5, the position inside a loop.
 Not heard: every run was silent, so that the node's conversion sounds
 as the mixer's did is taken on trust. Not tried: a device change while
 playing (`outputChanged` reconnects for the new rate), macOS 12.
+Ogg on the Mac (2026-12-01): macOS 27 reads Ogg Opus and Ogg Vorbis
+by itself (AVAudioFile, AVURLAsset; the tags as Vorbis comments under
+their raw keys, the cover out of METADATA_BLOCK_PICTURE as the common
+artwork), so .ogg, .oga and .opus are scanned where the system lists
+`org.xiph.ogg-audio` among the types its assets read
+(`LibraryScanner.systemReadsOgg`); elsewhere they stay out as before,
+and the Finder binding leaves the type out too. No decoder of the
+app's own: Wave's Ogg reading for Monterey (its system decodes Opus but
+reads no Ogg, and has no Vorbis at all) was not taken over. Lyrics
+from a LYRICS comment. Checked with files made by ffmpeg (a cover put
+in with mutagen), `crate-scan` and a silent trial run: tags, sort name,
+ReplayGain, cover, lyrics, loudness, play, seek, the gapless hand-over
+from one Opus file to the next and on to a Vorbis one, tempo and loop,
+the end of the queue. Read from a seek against the whole file read
+from its start: Opus is on the sample, with the first 0.15 to 0.2 s
+slightly off (the decoder starts cold); Vorbis comes 896 frames
+(19 ms) late at every place tried, exactly the samples from there on.
+Both are the system's and left alone. Not tried: real files from an
+encoder other than ffmpeg's, chained streams, R128 gain tags and the
+Opus header's output gain (neither is read, on Android neither),
+macOS 12 (that it does not list the type is assumed from Wave's
+finding that its player refuses Ogg), macOS 26, by ear.
 Tempo per book (both apps): changing the tempo of an offered track sets
 it on every offered track of its album (`PracticeBook.setTempo(_:
 forBook:)` / `withTempo`), key, tuning and loop stay per file; reset

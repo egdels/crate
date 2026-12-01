@@ -88,7 +88,7 @@ struct HelpView: View {
                 }
 
                 HelpSection("Files and formats") {
-                    HelpRow("", "MP3, AAC and M4A (including M4B audiobooks), FLAC, ALAC, WAV, AIFF and CAF. Ogg Vorbis and Opus are not played, because macOS cannot decode them.")
+                    HelpRow("", "MP3, AAC and M4A (including M4B audiobooks), FLAC, ALAC, WAV, AIFF and CAF. Ogg Vorbis and Opus where macOS reads them, which older versions do not.")
                     HelpRow("", "Covers come from the files or from an image next to them, such as cover.jpg or folder.png.")
                     HelpRow("", "The library index and the cover thumbnails live in ~/Library/Application Support/Crate. Deleting that folder starts over.")
                 }

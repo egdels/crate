@@ -101,8 +101,8 @@ What the package does:
   a track's outline for the waveform (`Waveform`)
 
 Formats are whatever AVFoundation decodes: MP3, AAC/M4A (including M4B
-audiobooks), FLAC, ALAC, WAV, AIFF, CAF. Ogg Vorbis and Opus are not supported, because the system
-cannot play them.
+audiobooks), FLAC, ALAC, WAV, AIFF, CAF. Ogg Vorbis and Opus where the system reads them
+(macOS 27 does, macOS 12 does not).
 
 The tag reader goes through AVFoundation's common keys, then ID3 and
 iTunes identifiers (including iTunes' binary genre index and the "(17)"

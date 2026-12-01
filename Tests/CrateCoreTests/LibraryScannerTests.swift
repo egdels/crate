@@ -27,6 +27,13 @@ import Testing
         #expect(files.map(\.url) == [file])
     }
 
+    @Test func oggIsListedOnlyWhereTheSystemReadsIt() throws {
+        let dir = try TemporaryDirectory()
+        let files = try [dir.file("a.ogg"), dir.file("b.opus"), dir.file("c.OGA")]
+        let found = try LibraryScanner().scan(dir.url)
+        #expect(found.map(\.url) == (LibraryScanner.systemReadsOgg ? files.sorted { $0.path < $1.path } : []))
+    }
+
     @Test func missingFolderThrows() {
         let missing = URL(fileURLWithPath: "/nonexistent/\(UUID().uuidString)")
         #expect(throws: (any Error).self) { try LibraryScanner().scan(missing) }

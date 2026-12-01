@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Christian Kierdorf
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import AVFoundation
 import Foundation
 
 /// A file the scanner found, with the two facts that decide whether it has
@@ -20,15 +21,20 @@ public struct ScannedFile: Hashable, Sendable {
 /// Walks a folder recursively and lists the audio files in it. Pure file
 /// system work, no tag reading; that is `MetadataReader`'s job.
 public struct LibraryScanner: Sendable {
-    /// What AVFoundation can decode on macOS. Ogg Vorbis and Opus are
-    /// deliberately absent: the system cannot play them, so listing them
-    /// would only produce tracks that fail on play. Audiobooks (m4b, an
-    /// M4A by another name) are in: whoever picks the folder wants to
-    /// hear what is in it, and chapter-per-file MP3 audiobooks were never
-    /// excluded either.
-    public static let defaultExtensions: Set<String> = [
+    /// What AVFoundation can decode on macOS. Audiobooks (m4b, an M4A by
+    /// another name) are in: whoever picks the folder wants to hear what
+    /// is in it, and chapter-per-file MP3 audiobooks were never excluded
+    /// either. Ogg Vorbis and Opus only where the system reads them:
+    /// elsewhere listing them would only produce tracks that fail on play.
+    public static let defaultExtensions: Set<String> = Set([
         "mp3", "m4a", "m4b", "aac", "flac", "wav", "aiff", "aif", "aifc", "caf",
-    ]
+    ]).union(systemReadsOgg ? oggExtensions : [])
+
+    public static let oggExtensions: Set<String> = ["ogg", "oga", "opus"]
+
+    /// Whether this macOS opens Ogg files (27 does, 12 does not): it
+    /// says so by listing their type among those its assets read.
+    public static let systemReadsOgg = AVURLAsset.audiovisualTypes().contains { $0.rawValue == "org.xiph.ogg-audio" }
 
     public var extensions: Set<String>
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import AppKit
+import CrateCore
 import UniformTypeIdentifiers
 
 /// Makes this copy of Crate what Finder opens audio files with. macOS has
@@ -19,6 +20,8 @@ enum DefaultApp {
         "com.microsoft.waveform-audio", "public.aiff-audio", "public.aifc-audio",
         "com.apple.coreaudio-format", "public.audio",
     ].compactMap(UTType.init)
+        // Ogg only where the system reads it, or the double-click fails.
+        + (LibraryScanner.systemReadsOgg ? [UTType("org.xiph.ogg-audio")].compactMap { $0 } : [])
 
     /// True when every audio type already opens with Crate. Compared by
     /// bundle identifier, not path: Launch Services binds a type to the

@@ -7,6 +7,12 @@ version's section from this file as the GitHub release notes.
 
 ## [Unreleased]
 
+### Added
+
+- Mac: Ogg Vorbis and Opus files (.ogg, .oga, .opus) are scanned and
+  played where macOS reads them, which macOS 27 does and macOS 12 does
+  not. Scan the folders again to see them.
+
 ### Changed
 
 - Mac: playing takes about a third of the processor time it took with
