@@ -27,7 +27,7 @@ never sees it.
 
 ```sh
 swift build                    # whole package
-swift test                     # 185 tests, Swift Testing, needs Xcode (macro plugins); ~13 s, plays silence
+swift test                     # 194 tests, Swift Testing, needs Xcode (macro plugins); ~13 s, plays silence
 swift run crate-scan <folder>  # tag-reader check against real files, prints gaps
 swift run crate-scan <folder> --lyrics   # counts files with lyrics (USLT/SYLT, ©lyr, FLAC LYRICS, .lrc)
 swift run crate-scan <folder> --loudness # BS.1770 loudness, peak and gain per file, with the speed
@@ -105,7 +105,8 @@ Sources/CrateCore/    UI-free library: Track, Album, LibraryScanner,
                       LoudnessAnalyzer; AVAudioFile decoding),
                       PracticeSettings (+PracticeBook, PracticeStore,
                       JSON impl), Waveform, Skip, Bookmarks
-                      (+BookmarksStore, JSON impl)
+                      (+BookmarksStore, JSON impl), Limiter
+                      (PeakLimiter, LimiterUnit)
 Sources/CrateDecoders/ C target: minimp3 and dr_flac behind crate_mp3_open/
                       crate_flac_open/crate_decoder_read, for the loudness
                       analysis; the two headers are included from
@@ -1131,6 +1132,37 @@ n ms, not filled for m ms", tag `Crate`. Seen on the Pixel_9a emulator
 with the playing process stopped for four seconds (`run-as <package>
 kill -STOP <pid>`, then `-CONT`; a debug build needs no root for it):
 "a buffer of 500 ms, not filled for 4202 ms".
+Limiter (Mac, 2026-12-01; Android not yet, it plays as before): a
+measured gain may lift a file's peak over full scale by 3 dB
+(`ReplayGain.limiterReach`, in `TrackLoudness.gain` and `albumGain`;
+tags keep the peak as their bound), and `PeakLimiter` behind the gain
+stage takes that back: the gain each sample needs to stay at full
+scale, the least of it over 5 ms ahead, let up again over 150 ms and
+averaged over the 5 ms, one gain for all channels; what stays under
+full scale comes out bit for bit, 5 ms late. `LimiterUnit` is an
+AUAudioUnit subclass registered in the process and made with
+`AVAudioUnitEffect(audioComponentDescription:)`; its render block
+holds a state object, not the unit, and allocates nothing. Why: counted
+on the developer's collection, the peak alone kept 46 % of the spoken
+word (some 19,000 files) under the -16 LUFS target and 12 % of the
+music (some 3,400, measured with `crate-scan --loudness`; three in four
+music files are turned down and never meet the limiter), 29 % and 7 %
+by more than 1 dB. A limiter simulated on thirty held-back files of
+each: the typical one (1.5 dB short) was held back by more than 1 dB
+for under 1 % of the time, five dips a minute, none over 2.5 dB; the
+worst (9 dB short) were pulled down by 10 dB several times a minute.
+Hence the bound: with 3 dB, 4.2 % and 0.9 % stay more than 1 dB short,
+and no dip passes 3 dB. The collection has no ReplayGain tags at all,
+only Sound Check on some 900 files, which is 1 dB and more off the
+measurement for six in ten and would clip a quarter of them as tagged;
+the measurement wins over it anyway. Checked: tests of the limiter
+alone and of the unit in an engine rendered offline; a silent trial run
+with five such files (gains 3 dB over the peak's room or at the
+target, no error); the release build playing through it at 3.8 % of a
+core with the window open, as before, and 1.8 % with it closed (1.0
+before). Not heard. To compare by ear the state before is built in a
+second worktree and both are started as trial runs on copies of one
+`CRATE_HOME`.
 Tempo per book (both apps): changing the tempo of an offered track sets
 it on every offered track of its album (`PracticeBook.setTempo(_:
 forBook:)` / `withTempo`), key, tuning and loop stay per file; reset

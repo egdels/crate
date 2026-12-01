@@ -24,12 +24,24 @@ public enum ReplayGain {
         Double(text.trimmed.replacingOccurrences(of: ",", with: ".")).flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
     }
 
+    /// By how much a gain may lift the peak over full scale where a
+    /// limiter follows (`PeakLimiter`): that much it takes back around
+    /// the loudest samples, and no more. In a real collection the peak
+    /// alone kept 46 % of the spoken word and 12 % of the music under
+    /// the target, half of them by 1.5 dB and more; 3 dB let four in
+    /// five of them reach it, and what a simulated limiter then did to
+    /// a typical file was a few dips a minute of up to 2.5 dB. Without
+    /// the bound the worst files were pulled down by 10 dB several times
+    /// a minute.
+    public static let limiterReach = 3.0
+
     /// The gain, capped so that the peak sample stays below full scale
-    /// when the peak is known, and kept inside `range` either way.
-    public static func limited(_ gain: Double, peak: Double?) -> Double {
+    /// when the peak is known, or passes it by no more than `reach`, and
+    /// kept inside `range` either way.
+    public static func limited(_ gain: Double, peak: Double?, reach: Double = 0) -> Double {
         var limited = gain
         if let peak, peak > 0 {
-            limited = min(limited, -20 * log10(peak))
+            limited = min(limited, -20 * log10(peak) + reach)
         }
         return min(max(limited, range.lowerBound), range.upperBound)
     }

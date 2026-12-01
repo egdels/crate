@@ -16,7 +16,11 @@ import Foundation
 /// switches when the main thread learns the previous file has played
 /// out, a few milliseconds after the fact; within an album the gain is
 /// the album's and does not change, and between albums there is no
-/// seamless join to protect.
+/// seamless join to protect. Behind the gain sits the limiter
+/// (`LimiterUnit`): a measured gain may lift a file's peak over full
+/// scale by `ReplayGain.limiterReach`, and the limiter takes that back
+/// around the loudest samples. Everything else passes it unchanged,
+/// 5 ms late.
 ///
 /// Tempo and key: an `AVAudioUnitTimePitch` sits between the node and
 /// the gain stage and is bypassed while both are neutral, so a track
@@ -79,6 +83,9 @@ public final class AVAudioEngineBackend: AudioPlayer {
     private let node = AVAudioPlayerNode()
     private let timePitch = AVAudioUnitTimePitch()
     private let gainStage = AVAudioUnitEQ(numberOfBands: 0)
+    /// Behind the gain: a measured gain may lift the peak over full
+    /// scale by `ReplayGain.limiterReach`.
+    private let limiter = LimiterUnit.makeNode()
     /// What the chain is connected with: the output device's rate.
     private var connectedFormat: AVAudioFormat?
     /// The format of the file the chain was connected for.
@@ -108,6 +115,7 @@ public final class AVAudioEngineBackend: AudioPlayer {
         engine.attach(node)
         engine.attach(timePitch)
         engine.attach(gainStage)
+        engine.attach(limiter)
         timePitch.bypass = true
         configurationObserver = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
@@ -297,9 +305,11 @@ public final class AVAudioEngineBackend: AudioPlayer {
         engine.disconnectNodeOutput(node)
         engine.disconnectNodeOutput(timePitch)
         engine.disconnectNodeOutput(gainStage)
+        engine.disconnectNodeOutput(limiter)
         engine.connect(node, to: timePitch, format: format)
         engine.connect(timePitch, to: gainStage, format: format)
-        engine.connect(gainStage, to: engine.mainMixerNode, format: format)
+        engine.connect(gainStage, to: limiter, format: format)
+        engine.connect(limiter, to: engine.mainMixerNode, format: format)
         connectedFormat = format
         connectedFileFormat = fileFormat
         engine.prepare()

@@ -12,6 +12,12 @@ version's section from this file as the GitHub release notes.
 - Mac: Ogg Vorbis and Opus files (.ogg, .oga, .opus) are scanned and
   played where macOS reads them, which macOS 27 does and macOS 12 does
   not. Scan the folders again to see them.
+- Mac: quiet recordings with a few loud peaks reach the common
+  loudness more often. Until now the loudest sample decided how far a
+  file could be turned up; a limiter now takes back up to 3 dB around
+  such peaks and leaves everything else untouched. In a collection of
+  radio plays this brings most of the files that played too quietly
+  up to the others.
 
 ### Changed
 

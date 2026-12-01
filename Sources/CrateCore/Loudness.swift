@@ -304,9 +304,10 @@ public struct TrackLoudness: Equatable, Sendable, Codable {
     }
 
     /// The gain that brings the track to `ReplayGain.target`, limited by
-    /// the peak so nothing clips. nil for silence.
+    /// the peak and what the player's limiter may take back. nil for
+    /// silence.
     public var gain: Double? {
-        loudness.map { ReplayGain.limited(ReplayGain.target - $0, peak: peak) }
+        loudness.map { ReplayGain.limited(ReplayGain.target - $0, peak: peak, reach: ReplayGain.limiterReach) }
     }
 
     /// The album gain over several tracks' blocks and the loudest peak.
@@ -317,7 +318,9 @@ public struct TrackLoudness: Equatable, Sendable, Codable {
             histogram.merge(track.histogram)
             peak = max(peak, track.peak)
         }
-        return histogram.integratedLoudness.map { ReplayGain.limited(ReplayGain.target - $0, peak: peak) }
+        return histogram.integratedLoudness.map {
+            ReplayGain.limited(ReplayGain.target - $0, peak: peak, reach: ReplayGain.limiterReach)
+        }
     }
 }
 
@@ -326,9 +329,11 @@ extension ReplayGain {
     /// Apple's Sound Check plays, 2 dB above ReplayGain 2.0's -18. At -18
     /// the median music track played 3 dB down and a third of them 6 dB
     /// or more, too quiet on headphones. -14 (the streaming services) was
-    /// rejected: they reach it with a limiter, Crate only lowers or raises
-    /// within the peak, and at -14 the peak capped 42 % of the music and
-    /// 85 % of the spoken word in a real collection (-16: 22 % and 39 %).
+    /// rejected: they reach it with a limiter that works all the time,
+    /// and at -14 the peak capped 42 % of the music and 85 % of the
+    /// spoken word in a real collection (-16: 22 % and 39 %). Crate's
+    /// limiter only helps the files the peak holds back, by 3 dB at
+    /// most (`limiterReach`).
     /// ReplayGain tags keep their own -18 reference: they are stored
     /// already limited, without the peak, so 2 dB more could clip.
     public static let target = -16.0
