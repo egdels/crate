@@ -24,6 +24,7 @@ import androidx.media3.datasource.FileDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.PlayerMessage
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -140,6 +141,14 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+        // A gap in the sound leaves a line: the buffer the player let run
+        // empty, at which second of the track.
+        player.addAnalyticsListener(object : AnalyticsListener {
+            override fun onAudioUnderrun(eventTime: AnalyticsListener.EventTime, bufferSize: Int, bufferSizeMs: Long, elapsedSinceLastFeedMs: Long) {
+                val seconds = "%.1f".format(eventTime.eventPlaybackPositionMs / 1000.0)
+                Log.w(TAG, "audio underrun at $seconds s: a buffer of $bufferSizeMs ms, not filled for $elapsedSinceLastFeedMs ms")
+            }
+        })
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val decibels = mediaItem?.mediaMetadata?.extras?.getDouble(KEY_GAIN) ?: 0.0

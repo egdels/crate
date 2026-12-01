@@ -1103,6 +1103,10 @@ encoder other than ffmpeg's, chained streams, R128 gain tags and the
 Opus header's output gain (neither is read, on Android neither),
 macOS 12 (that it does not list the type is assumed from Wave's
 finding that its player refuses Ogg), macOS 26, by ear.
+Android: a gap in the sound leaves a line in the log (Media3's
+`onAudioUnderrun`, as Wave has it): "audio underrun at x s: a buffer of
+n ms, not filled for m ms", tag `Crate`. Compiled and linted, not seen
+to fire.
 Tempo per book (both apps): changing the tempo of an offered track sets
 it on every offered track of its album (`PracticeBook.setTempo(_:
 forBook:)` / `withTempo`), key, tuning and loop stay per file; reset
