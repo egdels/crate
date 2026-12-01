@@ -372,8 +372,12 @@ is still checked with real events as below. Verified on macOS 27.2: a
 folder added and measured, play, seek, Play Next, favorite, practice
 panel with tempo and loop, Up Next, search, close, quit and the resume
 after it, both shots; the real Application Support folder untouched.
-Not tried: covers in a shot (the test albums had none), the Monterey VM,
-the bundle.
+In the Monterey VM (2026-12-01) the bundle's app was copied in and
+started over ssh with `open -n --env CRATE_HOME=... --env CRATE_VOLUME=0
+<Crate.app>`, driven through the command file there, the shots fetched
+with scp: add, play, seek, lyrics, practice panel, shot, quit. Two
+Crates may run in the guest (an older copy starts with the login), so
+find the trial's process by its path.
 
 UI driving without a human: `scripts/screenshot.sh` plus small CGEvent
 helpers (click, scroll, media keys) compiled ad hoc with `swiftc`; the
@@ -1063,8 +1067,12 @@ library of 67 tracks, `ps` over 20 s: playing 10.8 % of a core before
 (1.0 % with the window closed, 0.4 % paused), 3.8 % after, 5.1 % with
 the practice panel open. By `shot`, two taken four seconds apart: the
 slider and its time, the panel's playhead and the lyrics' bold line all
-moved on. Not measured: a large library, the window in front, an Intel
-Mac, macOS 12.
+moved on. In the Monterey VM (12.7.6, the bundle, a trial with three
+tracks, the window in front): 7.0 % of a core playing with the lyrics
+pane, 8.0 % with the practice panel, 2.4 % paused, and the two shots
+22 s apart show slider, playhead and lyric line moved on; no figure
+from before the change there. Not measured: a large library, an Intel
+Mac.
 Output rate (Mac, 2026-11-30; Wave had the same): the engine's chain
 is connected at the output device's rate and the player node converts
 the file (`connect(for:)`; `connectedFileFormat` still decides what may
@@ -1079,8 +1087,12 @@ comes out 24 ms short at any rate: the test's warm-up). In a trial run
 after the change: the gapless hand-over at the second it is due, 20.00 s
 of file in 20.01 s, 10.00 s at tempo 0.5, the position inside a loop.
 Not heard: every run was silent, so that the node's conversion sounds
-as the mixer's did is taken on trust. Not tried: a device change while
-playing (`outputChanged` reconnects for the new rate), macOS 12.
+as the mixer's did is taken on trust. In the Monterey VM (output at 48 kHz), from the
+state file's time and position twice a second over 95 s, a line fitted:
+a 44.1 kHz WAV at 0.9996 of its speed, a 44.1 kHz M4A at 1.0000, the
+48 kHz WAV at 0.9999 (the method is good for some 0.03 %; the fault
+was 1.0013). Not tried: a device change while playing (`outputChanged`
+reconnects for the new rate).
 Ogg on the Mac (2026-12-01): macOS 27 reads Ogg Opus and Ogg Vorbis
 by itself (AVAudioFile, AVURLAsset; the tags as Vorbis comments under
 their raw keys, the cover out of METADATA_BLOCK_PICTURE as the common
@@ -1101,8 +1113,9 @@ slightly off (the decoder starts cold); Vorbis comes 896 frames
 Both are the system's and left alone. Not tried: real files from an
 encoder other than ffmpeg's, chained streams, R128 gain tags and the
 Opus header's output gain (neither is read, on Android neither),
-macOS 12 (that it does not list the type is assumed from Wave's
-finding that its player refuses Ogg), macOS 26, by ear.
+macOS 26, by ear. In the Monterey VM (12.7.6) a folder with the Ogg
+album and three other files came in with three tracks: the Ogg files
+stay out there.
 Android: a gap in the sound leaves a line in the log (Media3's
 `onAudioUnderrun`, as Wave has it): "audio underrun at x s: a buffer of
 n ms, not filled for m ms", tag `Crate`. Compiled and linted, not seen
