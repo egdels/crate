@@ -4,6 +4,7 @@
 package de.schliweb.crate
 
 import android.app.Application
+import de.schliweb.crate.core.FileRepeatsCache
 import de.schliweb.crate.core.FileWaveformCache
 import de.schliweb.crate.core.JsonBookmarksStore
 import de.schliweb.crate.core.JsonFavoritesStore
@@ -84,6 +85,10 @@ class CrateApplication : Application() {
     /** Outlines of the tracks, made by the loudness analysis on its way
      *  through each file and by the view model for the track playing. */
     val waveforms: FileWaveformCache by lazy { FileWaveformCache(File(cacheDir, "waveforms")) }
+
+    /** What tracks play more than once, kept once the practice sheet
+     *  asked for it. */
+    val repeats: FileRepeatsCache by lazy { FileRepeatsCache(File(cacheDir, "repeats")) }
 
     /** How many outlines are being read for the screen right now; the
      *  analysis waits for zero before it starts a file. */

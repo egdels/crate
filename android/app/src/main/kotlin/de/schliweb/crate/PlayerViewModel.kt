@@ -39,6 +39,7 @@ import de.schliweb.crate.core.Lyrics
 import de.schliweb.crate.core.Paths
 import de.schliweb.crate.core.PracticeLoop
 import de.schliweb.crate.core.PracticeSettings
+import de.schliweb.crate.core.RepeatFamily
 import de.schliweb.crate.core.Waveform
 import de.schliweb.crate.library.MediaCodecAudio
 import de.schliweb.crate.core.ScannedFile
@@ -186,6 +187,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     var waveform by mutableStateOf<Waveform?>(null)
         private set
     private var waveformJob: Job? = null
+    /** What the current track plays more than once, for the practice
+     *  sheet to offer as loops; empty while it is looked for, and for a
+     *  track without repeats. */
+    var repeats by mutableStateOf<List<RepeatFamily>>(emptyList())
+        private set
+    private var repeatsJob: Job? = null
     /** Whether the practice sheet is open: only then is the outline read,
      *  so a listener who never opens it pays no decoding. */
     var practiceShown = false
@@ -648,6 +655,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun loadWaveform(track: Track?) {
+        loadRepeats(track)
         waveformJob?.cancel()
         waveform = null
         if (track == null || !practiceShown) return
@@ -678,6 +686,47 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             if (current?.id == track.id) waveform = read
             Log.i(TAG, "waveform: decoded, ${System.currentTimeMillis() - started} ms for ${track.title}")
         }
+    }
+
+    /** With the outline, for the open sheet only: the whole file is
+     *  decoded for it the first time, a few seconds on a phone. */
+    private fun loadRepeats(track: Track?) {
+        repeatsJob?.cancel()
+        repeats = emptyList()
+        if (track == null || !practiceShown) return
+        repeatsJob = viewModelScope.launch {
+            val started = System.currentTimeMillis()
+            val cached = withContext(Dispatchers.IO) { runCatching { app.repeats.get(track) }.getOrNull() }
+            if (cached != null) {
+                if (current?.id == track.id) repeats = cached
+                return@launch
+            }
+            app.waveformsReading.update { it + 1 }
+            val found = try {
+                withContext(Dispatchers.Default) {
+                    try {
+                        MediaCodecAudio.repeats(app, track)?.also { app.repeats.put(track, it) }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "no repeats for ${track.title}: $e")
+                        null
+                    }
+                }
+            } finally {
+                app.waveformsReading.update { it - 1 }
+            }
+            if (current?.id == track.id) repeats = found.orEmpty()
+            Log.i(TAG, "repeats: ${found?.size ?: "none looked for,"} families, ${found?.sumOf { it.places.size } ?: 0} places, ${System.currentTimeMillis() - started} ms for ${track.title}")
+        }
+    }
+
+    /** Loops one place of a family of repeats, from its start unless it
+     *  is playing. */
+    fun loopRepeat(family: Int, place: Int) {
+        val range = repeats.getOrNull(family)?.places?.getOrNull(place) ?: return
+        setLoop(PracticeLoop.of(range.start, range.endInclusive) ?: return)
+        if (currentTime !in range) seek(range.start)
     }
 
     /** The one way the settings change: shown at once, applied by the

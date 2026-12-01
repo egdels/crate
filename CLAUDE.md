@@ -71,7 +71,7 @@ Android, from `android/` (needs JDK 17+, Android SDK with platform 37;
 `ANDROID_HOME` is set on this machine, Gradle 9.7 via the wrapper):
 
 ```sh
-./gradlew :core:test             # 158 JVM tests, ~2 s
+./gradlew :core:test             # 164 JVM tests, ~2 s
 CRATE_MUSIC_DIRS=~/Music/Music/Media.localized ./gradlew :core:test --tests '*TagParserTest*' -i
                                  # also runs the MP3/MP4 parsers over real files (colon-separated dirs)
 ./gradlew :app:testDebugUnitTest # 6 JVM tests in the app module (GainProcessor), ~10 s
@@ -1178,7 +1178,7 @@ untouched. The stream's last 5 ms come out at its end
 peaks at -18.1 dBFS played at "gain: 21.1 dB", 3 dB over the peak's
 room, with no underrun line. Not heard there, not on the Pixel 7a. The
 Linux prototype plays by the tags alone and has no limiter.
-Repeats (Mac, 2026-12-01; Android not yet): the practice panel shows
+Repeats (both apps, 2026-12-01): the practice panel shows
 under the outline what the track plays more than once, a row for each
 family of repeats and a block for each place it plays; a click loops
 that place and jumps to it (`RepeatsView`, `PlayerModel.repeats`,
@@ -1228,6 +1228,29 @@ run with a song, a play-along and a blues (families shown, `passage
 looped block and rounds one after the other). Not heard, not clicked
 with a real pointer, not on macOS 12. The trial's command is `passage`
 because `repeat` is the repeat mode.
+Android: the search is `repeats.c` in libcrateaudio, the Swift one
+step for step with a transform of its own (4096 points, radix 2; the
+window and the scale are Accelerate's, because the compression of the
+magnitudes depends on them), behind `NativeRepeats`; in C because the
+comparison grows with the square of the length. `MediaCodecAudio.
+repeats` decodes the file once more into a target that mixes to one
+channel and hands it over (`addMono`); the C side brings it to 11 kHz
+by dealing each sample out to the two output samples it lies between.
+`Repeats.parse` and `FileRepeatsCache` (the app's cache, "PZR1", a
+track without repeats kept as such) are in the Kotlin core,
+`RepeatsBar` in the practice sheet, `loopRepeat` in the view model; the
+search runs for the open sheet only and holds the loudness analysis
+back like the outline's read. Checked on the Mac with the C file as a
+command line tool (`-DCRATE_REPEATS_CLI`, PCM from ffmpeg on stdin): on
+the very same samples it gives Swift's families place for place; with
+its own resampling of 44.1 kHz stereo the families differ in detail on
+most tracks (the bar a place has to reach is a quantile) and score the
+same, 72 % against Swift's 69 % on the 150 held-back songs; 0.4 s for
+a song of 4:46. On the Pixel_9a emulator: a play-along 2 families and
+14 places in 0.65 s, a song 5 and 13 in 0.45 s, the rows in the sheet,
+a tap on a round set the loop (1:46-2:37) and jumped into it, the
+second opening answered from the cache, no underrun line. Not on the
+Pixel 7a, not heard.
 Tempo per book (both apps): changing the tempo of an offered track sets
 it on every offered track of its album (`PracticeBook.setTempo(_:
 forBook:)` / `withTempo`), key, tuning and loop stay per file; reset

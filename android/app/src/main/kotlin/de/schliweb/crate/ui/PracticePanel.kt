@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -143,6 +144,47 @@ fun WaveformBar(model: PlayerViewModel, modifier: Modifier = Modifier) {
     }
 }
 
+private val REPEAT_ROW = 14.dp
+private val REPEAT_TINTS = listOf(Color(0xFFFF9500), Color(0xFF34C759), Color(0xFFAF52DE), Color(0xFF30B0C7), Color(0xFFFF2D55))
+
+/**
+ * What the track plays more than once, under its outline: a row for
+ * each family of repeats, a block for each place it plays. A tap on a
+ * block loops that place. As on the Mac.
+ */
+@Composable
+fun RepeatsBar(model: PlayerViewModel, modifier: Modifier = Modifier) {
+    val duration by rememberUpdatedState(model.duration.coerceAtLeast(0.001))
+    val families by rememberUpdatedState(model.repeats)
+    Canvas(
+        modifier.pointerInput(Unit) {
+            detectTapGestures { tap ->
+                val row = (tap.y / REPEAT_ROW.toPx()).toInt()
+                val time = (tap.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f) * duration
+                val place = families.getOrNull(row)?.places?.indexOfFirst { time in it } ?: -1
+                if (place >= 0) model.loopRepeat(row, place)
+            }
+        },
+    ) {
+        val row = REPEAT_ROW.toPx()
+        val radius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx())
+        val loop = model.practice.loop
+        families.forEachIndexed { index, family ->
+            val tint = REPEAT_TINTS[index % REPEAT_TINTS.size]
+            for (place in family.places) {
+                val x = (place.start / duration * size.width).toFloat()
+                val width = ((place.endInclusive - place.start) / duration * size.width).toFloat() - 1.dp.toPx()
+                // The place the loop is on stands out.
+                val looped = loop != null && abs(loop.start - place.start) < 0.01 && abs(loop.end - place.endInclusive) < 0.01
+                drawRoundRect(
+                    tint.copy(alpha = if (looped) 1f else 0.55f),
+                    Offset(x, index * row + 2.dp.toPx()), Size(width.coerceAtLeast(3.dp.toPx()), row - 5.dp.toPx()), radius,
+                )
+            }
+        }
+    }
+}
+
 /** Tempo, key, tuning and the loop of the track playing; everything is
  *  remembered for that file. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -170,6 +212,9 @@ fun PracticeSheet(model: PlayerViewModel, onDismiss: () -> Unit) {
             val landscape = LocalWindowInfo.current.containerSize.let { it.width > it.height }
             val sound: @Composable () -> Unit = {
                 WaveformBar(model, Modifier.fillMaxWidth().height(64.dp))
+                if (model.repeats.isNotEmpty()) {
+                    RepeatsBar(model, Modifier.fillMaxWidth().height(REPEAT_ROW * model.repeats.size))
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(timeText(model.currentTime), fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.weight(1f))

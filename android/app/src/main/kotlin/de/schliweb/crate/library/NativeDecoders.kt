@@ -69,6 +69,24 @@ internal object NativeAnalysis {
     external fun zeroNonFinite(buffer: ByteBuffer, size: Int)
 }
 
+/**
+ * What a track plays more than once (`repeats.c`, the Swift core's
+ * `Repeats` step for step): the sound goes in as one channel of floats,
+ * the families come out as numbers the core's `Repeats.parse` reads.
+ */
+internal object NativeRepeats {
+    /** A handle, or 0. [channels] is 1: [addMono] is the only way in. */
+    external fun open(rate: Int, channels: Int): Long
+
+    /** [frames] samples; false when memory ran out or the track turned
+     *  out longer than the search takes. */
+    external fun addMono(handle: Long, samples: FloatArray, frames: Int): Boolean
+
+    /** The families, or null when it could not be done. */
+    external fun finish(handle: Long): DoubleArray?
+    external fun close(handle: Long)
+}
+
 /** minimp3 (`mp3.c`). */
 internal object Mp3Decoder : NativeDecoder {
     external override fun open(fd: Int): Long

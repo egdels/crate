@@ -16,6 +16,8 @@ import android.os.HandlerThread
 import androidx.annotation.RequiresApi
 import android.util.Log
 import de.schliweb.crate.core.LoudnessMeter
+import de.schliweb.crate.core.RepeatFamily
+import de.schliweb.crate.core.Repeats
 import de.schliweb.crate.core.Track
 import de.schliweb.crate.core.WavAudio
 import de.schliweb.crate.core.TrackLoudness
@@ -147,6 +149,46 @@ object MediaCodecAudio {
             }
             override val result: Waveform? get() = builder?.result()
         })
+
+    /** What the track plays more than once, for the practice sheet
+     *  (`repeats.c`); null without the native library or for a track
+     *  longer than the search takes, empty for one without repeats. */
+    suspend fun repeats(context: Context, track: Track): List<RepeatFamily>? {
+        if (!NativeDecoder.available || track.duration > Repeats.LONGEST) return null
+        return decodeFile(context, track, object : PcmTarget<List<RepeatFamily>> {
+            private var native = 0L
+            private var mono = FloatArray(0)
+            private var failed = false
+
+            override fun start(sampleRate: Double, channels: Int) {
+                close()
+                failed = false
+                native = NativeRepeats.open(sampleRate.toInt(), 1)
+            }
+
+            // One channel is all the harmony needs; mixed here, so the
+            // native side has one way in.
+            override fun add(planar: Array<FloatArray>, frames: Int) {
+                if (native == 0L || failed || planar.isEmpty()) return
+                if (mono.size < frames) mono = FloatArray(frames)
+                val scale = 1f / planar.size
+                for (i in 0 until frames) {
+                    var sum = 0f
+                    for (channel in planar) sum += channel[i]
+                    mono[i] = sum * scale
+                }
+                failed = !NativeRepeats.addMono(native, mono, frames)
+            }
+
+            override val result: List<RepeatFamily>?
+                get() = if (native == 0L || failed) null else NativeRepeats.finish(native)?.let(Repeats::parse)
+
+            override fun close() {
+                if (native != 0L) NativeRepeats.close(native)
+                native = 0L
+            }
+        })
+    }
 
     /** What one pass over a file gives: its loudness and, since the
      *  samples go by anyway, its outline. */

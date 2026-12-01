@@ -86,6 +86,13 @@ uploaded or changed.
 - The wave at the top shows the track; tap it to jump there, drag
   across it to loop that passage. The round arrows under it jump 5
   seconds back or on; inside a loop that is on, they stay in the loop.
+- Under the wave, coloured rows show what the track plays more than
+  once: a verse, a refrain, the rounds of a blues. Each row is one such
+  passage, each block a place where it plays; tap a block to loop it.
+  Crate finds them by the harmony, from eight seconds up and in tracks
+  of up to twelve minutes, the first time a few seconds after the sheet
+  opens. It may miss some or cut them a second or two off: A and B, or
+  a drag across the wave, set it right.
 - Tempo from 50 to 200 % (the key stays), key up to an octave down or
   up in semitones (the tempo stays), and tuning up to 50 cents either
   way, for a recording that is not at A = 440 Hz or an instrument that

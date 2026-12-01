@@ -3,7 +3,7 @@
 
 cmake_minimum_required(VERSION 3.22.1)
 project(crateaudio C)
-add_library(crateaudio SHARED mp3.c flac.c analysis.c)
+add_library(crateaudio SHARED mp3.c flac.c analysis.c repeats.c)
 target_compile_options(crateaudio PRIVATE -O3)
 # The meter's sums have to be the Kotlin ones to the bit: no fused
 # multiply-add.
