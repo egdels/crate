@@ -27,7 +27,7 @@ never sees it.
 
 ```sh
 swift build                    # whole package
-swift test                     # 183 tests, Swift Testing, needs Xcode (macro plugins); ~13 s, plays silence
+swift test                     # 184 tests, Swift Testing, needs Xcode (macro plugins); ~13 s, plays silence
 swift run crate-scan <folder>  # tag-reader check against real files, prints gaps
 swift run crate-scan <folder> --lyrics   # counts files with lyrics (USLT/SYLT, ©lyr, FLAC LYRICS, .lrc)
 swift run crate-scan <folder> --loudness # BS.1770 loudness, peak and gain per file, with the speed
@@ -70,7 +70,7 @@ Android, from `android/` (needs JDK 17+, Android SDK with platform 37;
 `ANDROID_HOME` is set on this machine, Gradle 9.7 via the wrapper):
 
 ```sh
-./gradlew :core:test             # 149 JVM tests, ~2 s
+./gradlew :core:test             # 150 JVM tests, ~2 s
 CRATE_MUSIC_DIRS=~/Music/Music/Media.localized ./gradlew :core:test --tests '*TagParserTest*' -i
                                  # also runs the MP3/MP4 parsers over real files (colon-separated dirs)
 ./gradlew :app:testDebugUnitTest # 4 JVM tests in the app module (GainProcessor), ~10 s
@@ -734,7 +734,8 @@ same MP3 measures the same LUFS and peak on the Mac and the emulator,
 batched and frame by frame alike.
 Recent tiles (both apps): Recently Added is `Track.recentlyAdded` /
 `recentlyAdded()` over the album-ordered tracks (newest modification
-day first, album order within a day, capped at 200), computed with
+day first, the device's own days on both, album order within a day,
+capped at 200), computed with
 the grid on every refresh. Recently Played is `History` (ids newest
 first, one per track, capped at 500) in `history.json` next to the
 index; the Mac model records in `loadCurrent(autoplay:)` and on Play
@@ -1021,9 +1022,8 @@ without `CRATE_PARITY=<dir>`; run with `--rerun`, Gradle does not see
 the variable) `kotlin.txt`. In them: the albums in grid order with
 title, artist, year, genre, folder, sort keys and length, their discs
 and track order, the gains (`albumMean`, `playbackGain` loose and in the
-album), the tracks with jump buttons, Recently Added (both by UTC days
-here; the Mac app itself counts local days, Android UTC ones, which the
-comparison leaves aside), and the hits of a list of searches (a fixed
+album), the tracks with jump buttons, Recently Added (by the machine's own days, as
+both apps count them since 2026-11-30; Android counted UTC days before), and the hits of a list of searches (a fixed
 few, every album's `artist:` search and its title's first word) as
 counts and a hash of the ids. The tag readers are not compared. A new
 rule in one core belongs into both reports. First run, the developer's

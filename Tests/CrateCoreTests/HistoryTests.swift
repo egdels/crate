@@ -56,4 +56,17 @@ import Testing
         let recent = Track.recentlyAdded([old1, old2, new1, new2], limit: 3, calendar: calendar)
         #expect(recent.map(\.title) == ["new1", "new2", "old1"])
     }
+
+    @Test func recentlyAddedCountsTheDaysOfItsZone() {
+        func at(_ day: Int, _ hour: Int) -> Date { Date(timeIntervalSince1970: TimeInterval(day * 86_400 + hour * 3_600)) }
+        // 23:00 and 01:00 UTC: two days there, one day two hours further east.
+        var evening = makeTrack("evening"); evening.modified = at(5, 23)
+        var night = makeTrack("night"); night.modified = at(6, 1)
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        var east = Calendar(identifier: .gregorian)
+        east.timeZone = TimeZone(secondsFromGMT: 7_200)!
+        #expect(Track.recentlyAdded([evening, night], calendar: utc).map(\.title) == ["night", "evening"])
+        #expect(Track.recentlyAdded([evening, night], calendar: east).map(\.title) == ["evening", "night"])
+    }
 }

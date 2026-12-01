@@ -16,6 +16,9 @@ version's section from this file as the GitHub release notes.
   language: without regard to case and accents, numbers by their
   value, punctuation by its code. Before, a few names with
   punctuation came in another order in the two apps.
+- Android: Recently Added counts the days of the device's time zone,
+  as the Mac does, not UTC days. Files copied around midnight are
+  grouped as the calendar shows them.
 
 ### Fixed
 

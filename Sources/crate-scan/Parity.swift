@@ -121,11 +121,8 @@ enum Parity {
         }
         let ordered = albums.flatMap(\.tracks)
         for track in ordered where Skip.isOffered(for: track) { lines.append("S\t\(track.url.path)") }
-        // Days in UTC, as the Kotlin core counts them; the Mac app's own
-        // list goes by the local day.
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = TimeZone(identifier: "UTC")!
-        for track in Track.recentlyAdded(ordered, calendar: utc) { lines.append("R\t\(track.url.path)") }
+        // By this machine's days, as both apps count them.
+        for track in Track.recentlyAdded(ordered) { lines.append("R\t\(track.url.path)") }
         let index = SearchIndex(albums: albums)
         for query in queries(albums) {
             let result = index.search(SearchQuery(query))

@@ -3,6 +3,7 @@
 
 package de.schliweb.crate.core
 
+import java.time.ZoneOffset
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -55,6 +56,17 @@ class HistoryTest {
         val old2 = makeTrack("old2").copy(modified = day + 9 * 3_600_000)
         val new1 = makeTrack("new1").copy(modified = 5 * day + 3_600_000)
         val new2 = makeTrack("new2").copy(modified = 5 * day + 23 * 3_600_000)
-        assertEquals(listOf("new1", "new2", "old1"), recentlyAdded(listOf(old1, old2, new1, new2), limit = 3).map { it.title })
+        assertEquals(listOf("new1", "new2", "old1"), recentlyAdded(listOf(old1, old2, new1, new2), limit = 3, zone = ZoneOffset.UTC).map { it.title })
+    }
+
+    @Test
+    fun recentlyAddedCountsTheDaysOfItsZone() {
+        val day = 86_400_000L
+        // 23:00 and 01:00 UTC: two days there, one day two hours further east.
+        val evening = makeTrack("evening").copy(modified = 5 * day + 23 * 3_600_000)
+        val night = makeTrack("night").copy(modified = 6 * day + 3_600_000)
+        val tracks = listOf(evening, night)
+        assertEquals(listOf("night", "evening"), recentlyAdded(tracks, zone = ZoneOffset.UTC).map { it.title })
+        assertEquals(listOf("evening", "night"), recentlyAdded(tracks, zone = ZoneOffset.ofHours(2)).map { it.title })
     }
 }

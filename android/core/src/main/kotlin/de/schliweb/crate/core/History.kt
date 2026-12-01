@@ -6,6 +6,8 @@ package de.schliweb.crate.core
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * What was played, newest first: track ids, each once, capped. Kept
@@ -68,12 +70,13 @@ class JsonHistoryStore(val file: File) : HistoryStore {
 }
 
 /** The newest files first, for a Recently Added list: by the file's
- *  modification day (UTC), newest day first, and within one day in the
- *  given (album) order, so an album copied in one go stays together. */
-fun recentlyAdded(tracks: List<Track>, limit: Int = 200): List<Track> {
-    val day = 86_400_000L
-    return tracks.withIndex()
-        .sortedWith(compareByDescending<IndexedValue<Track>> { it.value.modified / day }.thenBy { it.index })
+ *  modification day (the device's own days, as on the Mac), newest day
+ *  first, and within one day in the given (album) order, so an album
+ *  copied in one go stays together. */
+fun recentlyAdded(tracks: List<Track>, limit: Int = 200, zone: ZoneId = ZoneId.systemDefault()): List<Track> {
+    val days = tracks.map { Instant.ofEpochMilli(it.modified).atZone(zone).toLocalDate().toEpochDay() }
+    return tracks.indices
+        .sortedWith(compareByDescending<Int> { days[it] }.thenBy { it })
         .take(limit)
-        .map { it.value }
+        .map { tracks[it] }
 }
