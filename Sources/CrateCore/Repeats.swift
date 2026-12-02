@@ -65,6 +65,9 @@ public enum Repeats {
     /// A cell with less than this share of the loudest cell's energy
     /// is a pause (45 dB under it).
     static let quiet: Float = 3.1622777e-5
+    /// A passage that passes at this share of the shifts between 2 and
+    /// 8 s stands still and is no repeat.
+    static let still: Float = 0.3
     /// How many families a track gets at most.
     static let most = 5
     /// Two repeats are about the same passage if their lengths are
@@ -86,7 +89,7 @@ public enum Repeats {
         try Task.checkCancellation()
         let (cells, count) = chroma(samples)
         try Task.checkCancellation()
-        return families(try stripes(cells, count: count), count: count)
+        return families(try stripes(cells, count: count), count: count, seconds: Double(samples.count) / rate)
     }
 
     /// The file as one channel at 11 kHz: all the harmony needs. The
@@ -127,7 +130,9 @@ public enum Repeats {
                     var value: Float = 0
                     // What is no number counts as silence: it would
                     // spoil every sum it comes into.
-                    for c in 0..<channels where data[c][i].isFinite { value += data[c][i] }
+                    // Nor is a float file's sample of 1e25 sound: its
+                    // square is no number either.
+                    for c in 0..<channels where abs(data[c][i]) <= 1e9 { value += data[c][i] }
                     sum[i] = value * scale
                 }
                 mix.frameLength = input.frameLength
@@ -270,6 +275,26 @@ public enum Repeats {
             silentBefore[c + 1] = silentBefore[c] + (any ? 0 : 1)
         }
         func silent(_ i: Int) -> Bool { (silentBefore[i + w] - silentBefore[i]) * 2 > w }
+        // A passage that stands still (a held tone, a chord left
+        // ringing) is like itself at whatever shift, and so its halves
+        // were each other's repeat. What moves is like itself at the
+        // shifts of its beat and at few others: of the shifts between
+        // 2 and 8 s a passage of the songs measured passes at 4 in a
+        // hundred, a held tone at 36 and more.
+        func stands(_ from: Int, _ to: Int) -> Bool {
+            var passing = 0, tried = 0
+            for shift in w...(4 * w) {
+                var hits = 0, m = 0
+                for i in from...to where i + shift <= last {
+                    m += 1
+                    if along[i * side + i + shift] >= max(bar[i], bar[i + shift]) { hits += 1 }
+                }
+                guard m > 0 else { continue }
+                tried += 1
+                if hits * 2 >= m { passing += 1 }
+            }
+            return tried > 0 && Float(passing) >= still * Float(tried)
+        }
         var found: [Stripe] = []
         var values: [Float] = []
         for lag in w...last {
@@ -290,7 +315,7 @@ public enum Repeats {
                 while to > from, along[to * side + to + lag] < inside - edge * (inside - max(bar[to], bar[to + lag])) {
                     to -= 1
                 }
-                if to - from + w >= least {
+                if to - from + w >= least, !stands(from, to) {
                     found.append(Stripe(start: from, lag: lag, length: to - from + w))
                 }
             }
@@ -320,7 +345,7 @@ public enum Repeats {
     /// the same passage make one family; the longest passages first, and
     /// a stripe much longer or shorter than a family's passage (a verse
     /// with its refrain against the refrain alone) starts its own.
-    static func families(_ stripes: [Stripe], count n: Int) -> [RepeatFamily] {
+    static func families(_ stripes: [Stripe], count n: Int, seconds: Double = .infinity) -> [RepeatFamily] {
         typealias Place = (start: Int, length: Int)
         func overlap(_ a: Place, _ b: Place) -> Double {
             let shared = min(a.start + a.length, b.start + b.length) - max(a.start, b.start)
@@ -364,6 +389,23 @@ public enum Repeats {
                 }
             }
             places.sort { $0.start < $1.start }
+            // No place of a family lies on another: where two would,
+            // the earlier ends where the later begins, and a later one
+            // that would leave less than the shortest repeat of it is
+            // left out. Blocks drawn over each other cannot be chosen.
+            var apart: [Place] = []
+            for place in places {
+                guard let before = apart.last, before.start + before.length > place.start else {
+                    apart.append(place)
+                    continue
+                }
+                if place.start - before.start >= least {
+                    apart[apart.count - 1].length = place.start - before.start
+                    apart.append(place)
+                }
+            }
+            places = apart
+            if places.count < 2 { continue }
             // Not a family that an earlier one already is: the same
             // places at about the same length. A passage inside a longer
             // one (the refrain in verse and refrain) is its own family.
@@ -384,7 +426,8 @@ public enum Repeats {
         }
         return result.prefix(most).map { family in
             RepeatFamily(places: family.places.map {
-                (Double($0.start) * cell)...(Double(min($0.start + $0.length, n)) * cell)
+                // The last cell may reach past the sound's end.
+                (Double($0.start) * cell)...min(Double($0.start + $0.length) * cell, seconds)
             })
         }
     }

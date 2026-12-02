@@ -27,7 +27,7 @@ never sees it.
 
 ```sh
 swift build                    # whole package
-swift test                     # 208 tests, Swift Testing, needs Xcode (macro plugins); ~13 s, plays silence
+swift test                     # 213 tests, Swift Testing, needs Xcode (macro plugins); ~13 s, plays silence
 swift run crate-scan <folder>  # tag-reader check against real files, prints gaps
 swift run crate-scan <folder> --lyrics   # counts files with lyrics (USLT/SYLT, ©lyr, FLAC LYRICS, .lrc)
 swift run crate-scan <folder> --loudness # BS.1770 loudness, peak and gain per file, with the speed
@@ -74,7 +74,7 @@ Android, from `android/` (needs JDK 17+, Android SDK with platform 37;
 ./gradlew :core:test             # 168 JVM tests, ~2 s
 CRATE_MUSIC_DIRS=~/Music/Music/Media.localized ./gradlew :core:test --tests '*TagParserTest*' -i
                                  # also runs the MP3/MP4 parsers over real files (colon-separated dirs)
-./gradlew :app:testDebugUnitTest # 11 JVM tests in the app module (GainProcessor, also through Media3's pipeline), ~10 s
+./gradlew :app:testDebugUnitTest # 12 JVM tests in the app module (GainProcessor, also through Media3's pipeline), ~10 s
 ./gradlew :app:assembleDebug     # -> app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:lintDebug         # must stay at zero errors (CI runs it)
 ./gradlew :app:assembleRelease   # R8; unsigned without RELEASE_KEYSTORE_PATH etc.
@@ -1250,10 +1250,11 @@ as a second feature changed nothing, and a grid of bars is not needed
 (the bar's length came out right for only 57 % of the play-alongs that
 name their tempo; the strongest period of a play-along is a whole
 number of bars in 103 of 105, 0.05 s off the bar line). As built and
-repaired, on 150 held-back songs: 75 % of the refrains' places lie
-inside a family (76 % for Android's C), four families and ten places a
-track, a place 11 s, its start 1.3 s off the lyric's line (58 % within
-2 s), no place under 8 s. What the lyrics do not count:
+repaired (see both reviews), on 150 held-back songs: 75 % of the
+refrains' places lie inside a family (76 % for Android's C), three to
+four families and ten places a track, a place 11 s, its start 1.4 s
+off the lyric's line (58 % within 2 s), no place under 8 s and none
+on another of its family. What the lyrics do not count:
 verses and rounds that come again with other words. Checked: tests on
 made-up cells and a made-up chord sequence in a file; a silent trial
 run with a song, a play-along and a blues (families shown, `passage
@@ -1328,23 +1329,50 @@ Android kept every failed search as "no repeats" for good, now only
 the two that are answers (a rate under 11025 Hz, a track that turned
 out too long), and the cache's magic is "PZR2" and goes up with the
 rules; `Repeats.parse` and the cache refuse a place that is none;
-PRIVACY.md names the repeats cache and `bookmarks.json`. Left, known:
-a held tone of 16 s and more inside a moving track is still a family;
-a riff of the very same samples played throughout gives overlapping,
-ragged places, and there C and Swift part; a place may end up to 64 ms
-after the file; on Android the search goes on after the sheet closes
-and a file is decoded to its end after the answer is fixed; the gain
-on Android changes about half a second into the next track on a
-gapless change (the buffer's length; read from Media3's source, not
-seen on a device, and older than the limiter); on the Mac a file at
-another rate than the output's is converted segment by segment, which
-leaves 0.3 ms of ringing near 20 kHz at a gapless join and at each
-pass of a loop (measured offline by the reviewer, not heard), so
-"sample-accurate" holds for equal rates only; the practice panel
-shrinks and grows again at every track change while the repeats are
-read; `parity.sh` reports "different" for paths with precomposed
-characters and for gains that round on a tie; three of the repeats
-tests cannot fail for the rule they name and some fifteen rules have
+PRIVACY.md names the repeats cache and `bookmarks.json`. Then the
+rest, in two rounds. Without a new measurement: a place ends with the
+sound at the latest (the last cell reached up to 64 ms past it);
+Android gives the search up when the sheet closes and takes it up
+when it opens (`repeatsId`); the Mac's panel keeps the rows' room
+while the next track's repeats are read (`repeatsRoom`; it shrank and
+grew at every change of track); `parity.sh` gives both sides one
+spelling of a path and the gains as whole numbers (it said "different"
+for precomposed names and for gains that round on a tie; an index
+made precomposed now comes out "the same"); `CRATE_BACKGROUND` counts
+in a trial only; tests that could not fail are gone or repaired, and
+the twelve minutes, the five families, a passage of nine seconds, a
+place's end and the limiter's reset at a seek have one each, every
+new one checked to fail without its rule. With a new measurement (the
+lyric truth built again from the collection, 150 songs to develop on
+and 150 held back; before: 67.1 and 75.4 %): a passage that stands
+still is no repeat (`still`, `stands`: a held tone of 16 s and more
+inside a moving track was a family; told apart by the share of the
+shifts between 2 and 8 s at which a passage still passes, 4 in a
+hundred for the songs' passages, 36 and more for a held tone; how
+alike a passage is to itself 2 s on tells nothing, every passage of a
+song is at 0.99) at no cost (67.3 and 75.4 %), and no place of a
+family lies on another (the earlier one ends where the later begins,
+or the later is left out; 162 and 83 such pairs in the two sets,
+drawn over each other and half of them not to be clicked) for 0.9 and
+0.1 points. Together 66.2 and 75.3 % in Swift, 76.0 % for the C on the
+held-back songs, 3.5 families and 10.5 places a track, no overlap
+left. A tolerance for ties at the bar was tried and left out: at 1e-6
+it changes nothing, at 1e-4 it is a lower bar (more places, more of
+them on each other). C and Swift give the same families on the very
+same samples for 40 of 40 songs; one song seen where one place
+differs, before these changes too. Left, known: a riff of the very
+same samples played throughout still gives places of unequal length
+(no longer on each other), and there C and Swift may part; on Android
+a file is decoded to its end after the answer is fixed (stopping it
+means throwing through the decoders' callbacks, not done without a
+device); the gain on Android changes about half a second into the
+next track on a gapless change (the buffer's length; read from
+Media3's source, not seen on a device, and older than the limiter); on
+the Mac a file at another rate than the output's is converted segment
+by segment, which leaves 0.3 ms of ringing near 20 kHz at a gapless
+join and at each pass of a loop (measured offline by the reviewer, not
+heard), so "sample-accurate" holds for equal rates only; the
+flat-row rule's share (`flat`) and some ten smaller rules have
 no test. For the crash below the reviewer showed a mechanism without
 the exception: with scroll bars always shown the grid's scroller takes
 17 pt, the square tiles shrink and the content with them, and over a

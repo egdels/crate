@@ -32,7 +32,10 @@ struct ParityTrack: Codable {
     var duration: Double
 
     init(_ t: Track) {
-        path = t.url.path
+        // As a file URL spells it (decomposed): `track` below makes one
+        // of it, and the other side must be given the very same string,
+        // or every path with an "ä" in one piece differs in the reports.
+        path = URL(fileURLWithPath: t.url.path).path
         fileSize = t.fileSize
         modified = Int64((t.modified.timeIntervalSince1970 * 1000).rounded())
         title = t.title
@@ -79,8 +82,10 @@ enum Parity {
         return String(format: "%016llx", hash)
     }
 
+    /// In ten-thousandths of a dB, as a whole number rounded to the
+    /// even one: "%.4f" rounds a tie one way here and another in Java.
     static func decibels(_ value: Double?) -> String {
-        value.map { String(format: "%.4f", $0) } ?? "-"
+        value.map { $0.isFinite ? String(Int64(($0 * 10_000).rounded(.toNearestOrEven))) : "?" } ?? "-"
     }
 
     /// The searches: a fixed few, then every album's artist as the artist
@@ -139,7 +144,8 @@ enum Parity {
             guard let snapshot = try JSONLibraryStore(fileURL: source).load() else {
                 throw CocoaError(.fileReadNoSuchFile)
             }
-            input = ParityInput(roots: snapshot.folders.map(\.path), tracks: snapshot.tracks.map(ParityTrack.init))
+            input = ParityInput(
+                roots: snapshot.folders.map { URL(fileURLWithPath: $0.path).path }, tracks: snapshot.tracks.map(ParityTrack.init))
         } else {
             struct NoStore: LibraryStore {
                 func load() throws -> LibrarySnapshot? { nil }

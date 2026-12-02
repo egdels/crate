@@ -56,7 +56,7 @@ import Testing
         let families = Repeats.families(try Repeats.stripes(data, count: count), count: count)
         // A B comes again as a whole too: the long passage is a family of its own.
         #expect(families.count >= 2)
-        #expect(families[0].places.count == 3)
+        #expect(try #require(families.first).places.count == 3)
         #expect(families.allSatisfy { $0.places.count >= 2 })
     }
 
@@ -199,8 +199,88 @@ import Testing
         #expect(places[0].upperBound - places[0].lowerBound >= 9)
     }
 
-    @Test func aTrackTooShortToRepeatIsLeftAlone() throws {
+    @Test func aHeldToneInAMovingTrackIsNoRepeat() throws {
+        // Twenty seconds of one cell in the middle of passages that
+        // never come again: its halves are not each other's repeat.
+        var (data, count) = cells([("A", 200), ("H", 80), ("B", 200)])
+        for cell in 201..<280 { for k in 0..<12 { data[cell * 12 + k] = data[200 * 12 + k] } }
+        #expect(Repeats.families(try Repeats.stripes(data, count: count), count: count).isEmpty)
+    }
+
+    @Test func noPlaceOfAFamilyLiesOnAnother() throws {
+        // A passage at 0 and 200, and a run that says it comes at 225
+        // too, half on the place at 200.
+        let stripes = [
+            Repeats.Stripe(start: 0, lag: 200, length: 48),
+            Repeats.Stripe(start: 10, lag: 215, length: 48),
+        ]
+        let places = try #require(Repeats.families(stripes, count: 400).first).places
+        #expect(places == [0.0...12.0, 50.0...62.0])
+        // Far enough behind, the later one stays and the earlier ends where it begins.
+        let apart = [
+            Repeats.Stripe(start: 0, lag: 200, length: 48),
+            Repeats.Stripe(start: 10, lag: 226, length: 48),
+        ]
+        #expect(try #require(Repeats.families(apart, count: 400).first).places == [0.0...12.0, 50.0...59.0, 59.0...71.0])
+    }
+
+    @Test func aPassageOfNineSecondsIsFound() throws {
+        let (data, count) = cells([("A", 36), ("B", 70), ("A", 36), ("C", 60)])
+        let families = Repeats.families(try Repeats.stripes(data, count: count), count: count)
+        let places = try #require(families.first).places
+        #expect(places.count == 2)
+        #expect(abs(places[0].lowerBound - 0) <= 0.5 && abs(places[1].lowerBound - 26.5) <= 0.5)
+    }
+
+    @Test func aTrackGetsFiveFamiliesAtMost() throws {
+        // Seven passages, each played twice, nothing else alike.
+        var form: [(Character, Int)] = []
+        let names = Array("ABCDEFG")
+        for (i, name) in names.enumerated() {
+            form.append((name, 40))
+            form.append((Character(UnicodeScalar(UInt8(97 + i))), 24))
+        }
+        for (i, name) in names.enumerated() {
+            form.append((name, 40))
+            form.append((Character(UnicodeScalar(UInt8(110 + i))), 24))
+        }
+        let (data, count) = cells(form)
+        let families = Repeats.families(try Repeats.stripes(data, count: count), count: count)
+        #expect(families.count == 5)
+        // In the order they are shown: most places first, then the longest, then the earliest.
+        for (a, b) in zip(families, families.dropFirst()) { #expect(a.places.count >= b.places.count) }
+    }
+
+    @Test func aPlaceEndsWithTheSoundAtTheLatest() throws {
+        let (data, count) = cells([("A", 48), ("B", 80), ("A", 48)])
+        let seconds = Double(count) * Repeats.cell - 0.2
+        let families = Repeats.families(try Repeats.stripes(data, count: count), count: count, seconds: seconds)
+        let last = try #require(families.first?.places.last)
+        #expect(last.upperBound == seconds)
+    }
+
+    @Test func aTrackOfMoreThanTwelveMinutesIsLeftAlone() throws {
+        // The same twelve seconds of chords round and round: repeats
+        // enough, in a file of five minutes. Of 12:05 nothing is asked.
         let directory = try TemporaryDirectory()
-        #expect(try Repeats.read(try directory.wav("short.wav", seconds: 5)).isEmpty)
+        let rate = 11_025.0
+        let roots = [220.0, 293.66, 246.94, 329.63, 196.0, 261.63]
+        func file(_ name: String, seconds: Double) throws -> URL {
+            let frames = Int(seconds * rate)
+            let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1)!
+            let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames))!
+            buffer.frameLength = AVAudioFrameCount(frames)
+            let samples = buffer.floatChannelData![0]
+            for frame in 0..<frames {
+                let time = Double(frame) / rate
+                let root = roots[Int(time / 2) % roots.count]
+                samples[frame] = Float((sin(2 * .pi * root * time) + sin(2 * .pi * root * 1.5 * time)) / 3)
+            }
+            let url = directory.url.appendingPathComponent(name)
+            try AVAudioFile(forWriting: url, settings: format.settings).write(from: buffer)
+            return url
+        }
+        #expect(try !Repeats.read(try file("song.wav", seconds: 300)).isEmpty)
+        #expect(try Repeats.read(try file("long.wav", seconds: 725)).isEmpty)
     }
 }

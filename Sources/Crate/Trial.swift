@@ -30,7 +30,7 @@ final class Trial {
     static let home: URL? = ProcessInfo.processInfo.environment["CRATE_HOME"]
         .flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0, isDirectory: true) }
     static let volume: Float? = ProcessInfo.processInfo.environment["CRATE_VOLUME"].flatMap(Float.init)
-    static let staysBehind = ProcessInfo.processInfo.environment["CRATE_BACKGROUND"] != nil
+    static let staysBehind = home != nil && ProcessInfo.processInfo.environment["CRATE_BACKGROUND"] != nil
 
     private unowned let model: PlayerModel
     private let home: URL

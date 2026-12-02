@@ -193,12 +193,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     var repeats by mutableStateOf<List<RepeatFamily>>(emptyList())
         private set
     private var repeatsJob: Job? = null
+    /** The track [repeats] was looked for in, to its end. */
+    private var repeatsId: String? = null
     /** Whether the practice sheet is open: only then is the outline read,
-     *  so a listener who never opens it pays no decoding. */
+     *  so a listener who never opens it pays no decoding. A search for
+     *  repeats still running when it closes is given up, and taken up
+     *  again when it opens. */
     var practiceShown = false
         set(value) {
             field = value
-            if (value && waveform == null) loadWaveform(current)
+            if (value && waveform == null) {
+                loadWaveform(current)
+            } else if (value && repeatsId != current?.id) {
+                loadRepeats(current)
+            } else if (!value) {
+                repeatsJob?.cancel()
+            }
         }
 
     val duration: Double
@@ -693,12 +703,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private fun loadRepeats(track: Track?) {
         repeatsJob?.cancel()
         repeats = emptyList()
+        repeatsId = null
         if (track == null || !practiceShown) return
         repeatsJob = viewModelScope.launch {
             val started = System.currentTimeMillis()
             val cached = withContext(Dispatchers.IO) { runCatching { app.repeats.get(track) }.getOrNull() }
             if (cached != null) {
-                if (current?.id == track.id) repeats = cached
+                if (current?.id == track.id) {
+                    repeats = cached
+                    repeatsId = track.id
+                }
                 return@launch
             }
             app.waveformsReading.update { it + 1 }
@@ -717,7 +731,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             } finally {
                 app.waveformsReading.update { it - 1 }
             }
-            if (current?.id == track.id) repeats = found.orEmpty()
+            if (current?.id == track.id) {
+                repeats = found.orEmpty()
+                repeatsId = track.id
+            }
             Log.i(TAG, "repeats: ${found?.size ?: "none looked for,"} families, ${found?.sumOf { it.places.size } ?: 0} places, ${System.currentTimeMillis() - started} ms for ${track.title}")
         }
     }

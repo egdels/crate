@@ -35,6 +35,7 @@
 #define EDGE 0.3f
 #define FLAT 0.1f           // how far a row's best places must beat its middle one
 #define QUIET 3.1622777e-5f  // a cell under this share of the loudest one's energy is a pause
+#define STILL 0.3f          // passing at this share of the shifts of 2 to 8 s, a passage stands still
 #define MOST 5              // families a track gets at most
 #define RATIO 0.6
 #define SHARE 0.7
@@ -256,6 +257,26 @@ static int push(stripes *s, stripe item) {
 
 static inline float maxf(float a, float b) { return a > b ? a : b; }
 
+// A passage that stands still (a held tone, a chord left ringing) is
+// like itself at whatever shift, and so its halves were each other's
+// repeat. What moves is like itself at the shifts of its beat and at
+// few others.
+static int stands(const float *along, const float *bar, int side, int from, int to) {
+    const int last = side - 1;
+    int passing = 0, tried = 0;
+    for (int shift = WINDOW; shift <= 4 * WINDOW; shift++) {
+        int hits = 0, m = 0;
+        for (int i = from; i <= to && i + shift <= last; i++) {
+            m++;
+            if (along[(size_t) i * side + i + shift] >= maxf(bar[i], bar[i + shift])) hits++;
+        }
+        if (m == 0) continue;
+        tried++;
+        if (hits * 2 >= m) passing++;
+    }
+    return tried > 0 && (float) passing >= STILL * (float) tried;
+}
+
 // A run of places from `start` to `previous` at one shift, its ends cut
 // back to where the likeness comes near what it is inside the run.
 static int close_run(stripes *found, const float *along, const float *bar, int side, int lag,
@@ -270,7 +291,9 @@ static int close_run(stripes *found, const float *along, const float *bar, int s
                         < inside - EDGE * (inside - maxf(bar[from], bar[from + lag]))) from++;
     while (to > from && along[(size_t) to * side + to + lag]
                         < inside - EDGE * (inside - maxf(bar[to], bar[to + lag]))) to--;
-    if (to - from + WINDOW >= LEAST) return push(found, (stripe) {from, lag, to - from + WINDOW});
+    if (to - from + WINDOW >= LEAST && !stands(along, bar, side, from, to)) {
+        return push(found, (stripe) {from, lag, to - from + WINDOW});
+    }
     return 1;
 }
 
@@ -458,6 +481,20 @@ static int find_families(const stripes *found, int n, double *out, int out_cap) 
             }
         }
         qsort(places, (size_t) count, sizeof(place), by_start);
+        // No place of a family lies on another: where two would, the
+        // earlier ends where the later begins, and a later one that
+        // would leave less than the shortest repeat of it is left out.
+        int apart = 0;
+        for (int p = 0; p < count; p++) {
+            if (apart == 0 || places[apart - 1].start + places[apart - 1].length <= places[p].start) {
+                places[apart++] = places[p];
+            } else if (places[p].start - places[apart - 1].start >= LEAST) {
+                places[apart - 1].length = places[p].start - places[apart - 1].start;
+                places[apart++] = places[p];
+            }
+        }
+        count = apart;
+        if (count < 2) { free(places); continue; }
         // Not a family that an earlier one already is.
         int known = 0;
         for (int g = 0; g < families && !known; g++) {
@@ -507,6 +544,11 @@ static int repeats_finish(repeats *r, double *out, int out_cap) {
     stripes found = {0};
     int written = 0;
     if (find_stripes(cells, n, &found)) written = find_families(&found, n, out, out_cap);
+    // The last cell may reach past the sound's end.
+    for (int g = 0, at = 1; written > 0 && g < (int) out[0]; g++) {
+        int places = (int) out[at++];
+        for (int p = 0; p < places; p++, at += 2) if (out[at + 1] > seconds) out[at + 1] = seconds;
+    }
     free(cells);
     free(found.items);
     return written;

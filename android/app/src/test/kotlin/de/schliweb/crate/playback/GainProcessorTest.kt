@@ -97,6 +97,20 @@ class GainProcessorTest {
         assertEquals(listOf(7, 7), processor.process(samples(7, 7)))
     }
 
+    /** The limiter's gain is part of what a seek drops: left turned
+     *  down, the sound after the seek would start too quiet. */
+    @Test
+    fun aSeekWhileTheLimiterHoldsBackLeavesTheNextSoundAlone() {
+        val processor = configured()
+        processor.factor = 2f
+        // Twice full scale: the gain is down to a half.
+        processor.queueInput(samples(*IntArray(2 * 1000) { 32000 }))
+        processor.output
+        processor.flush()
+        val quiet = IntArray(2 * 600) { 4000 }
+        assertEquals(quiet.map { it * 2 }, processor.process(samples(*quiet)))
+    }
+
     @Test
     fun aStreamShorterThanTheDelayComesOutWhole() {
         val processor = configured()

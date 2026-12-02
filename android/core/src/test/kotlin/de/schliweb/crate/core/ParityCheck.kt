@@ -69,7 +69,10 @@ class ParityCheck {
         return String.format(Locale.ROOT, "%016x", hash)
     }
 
-    private fun decibels(value: Double?): String = value?.let { String.format(Locale.ROOT, "%.4f", it) } ?: "-"
+    /** In ten-thousandths of a dB, as a whole number rounded to the even
+     *  one: "%.4f" rounds a tie one way here and another in Swift. */
+    private fun decibels(value: Double?): String =
+        value?.let { if (it.isFinite()) Math.rint(it * 10_000).toLong().toString() else "?" } ?: "-"
 
     private fun queries(albums: List<Album>): List<String> {
         val queries = mutableListOf("the", "live", "vol 1", "é", "ö", "ss", "1999", "a b", "artist:Various Artists")

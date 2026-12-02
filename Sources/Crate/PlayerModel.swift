@@ -99,6 +99,11 @@ final class PlayerModel: ObservableObject {
     /// panel to offer as loops; empty while it is looked for, and for a
     /// track without repeats.
     @Published private(set) var repeats: [RepeatFamily] = []
+    /// The rows the panel keeps room for: those of `repeats`, and
+    /// while the next track's are looked for those of the last one.
+    /// Emptied and filled again, the panel shrank and grew at every
+    /// change of track, and everything above it with it.
+    @Published private(set) var repeatsRoom = 0
     /// Whether the practice panel sits above the player bar. Closed until
     /// the sliders button opens it; the window keeps it across launches.
     /// The Practice menu works either way.
@@ -1069,6 +1074,7 @@ final class PlayerModel: ObservableObject {
         repeatsTask?.cancel()
         repeats = []
         repeatsID = nil
+        repeatsRoom = 0
         practice = .neutral
         loopStartMark = nil
         ticker?.invalidate()
@@ -1124,7 +1130,10 @@ final class PlayerModel: ObservableObject {
         repeatsTask?.cancel()
         repeats = []
         repeatsID = nil
-        guard showsPractice else { return }
+        guard showsPractice else {
+            repeatsRoom = 0
+            return
+        }
         waveformTask = Task { [weak self] in
             let reading = Task.detached(priority: .userInitiated) { try Waveform.read(track.url) }
             let read = await withTaskCancellationHandler {
@@ -1153,6 +1162,7 @@ final class PlayerModel: ObservableObject {
             }
             guard let self, !Task.isCancelled, current?.id == track.id else { return }
             repeats = read ?? []
+            repeatsRoom = repeats.count
             repeatsID = track.id
         }
     }

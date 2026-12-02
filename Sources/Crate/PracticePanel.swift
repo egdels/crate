@@ -14,9 +14,9 @@ struct PracticePanel: View {
         VStack(spacing: 8) {
             WaveformView()
                 .frame(height: 64)
-            if !model.repeats.isEmpty {
+            if model.repeatsRoom > 0 {
                 RepeatsView()
-                    .frame(height: CGFloat(model.repeats.count) * RepeatsView.rowHeight)
+                    .frame(height: CGFloat(model.repeatsRoom) * RepeatsView.rowHeight)
             }
             // Only the tempo slider gives way when the window is narrow.
             HStack(spacing: 16) {
