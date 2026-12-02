@@ -162,6 +162,8 @@ struct AlbumGrid: View {
     @EnvironmentObject private var model: PlayerModel
 
     private let columns = [GridItem(.adaptive(minimum: 150, maximum: 200), spacing: 16)]
+    /// What a click in the grid just selected: that tile is in view.
+    @State private var clicked: PlayerModel.Selection?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -186,7 +188,10 @@ struct AlbumGrid: View {
                         .clicks { model.selection = .recentlyPlayed } double: { model.play(tracks: model.recentlyPlayedTracks) }
                     ForEach(model.filteredAlbums) { album in
                         AlbumTile(album: album, selected: model.selection == .album(album.id))
-                            .clicks { model.selection = .album(album.id) } double: { model.play(album: album) }
+                            .clicks {
+                                clicked = .album(album.id)
+                                model.selection = .album(album.id)
+                            } double: { model.play(album: album) }
                             .albumContextMenu(album)
                             .id(album.id)
                     }
@@ -194,11 +199,13 @@ struct AlbumGrid: View {
                 .padding(16)
             }
             // A selection made elsewhere (a file opened from Finder, the
-            // saved library on launch) is brought into view; clicks are
-            // already there. The first scroll waits a beat: during the
-            // first layout pass it does nothing.
+            // saved library on launch) is brought into view; a clicked
+            // tile is there already, and scrolling to it moved the grid
+            // under the pointer. The first scroll waits a beat: during
+            // the first layout pass it does nothing.
             .onChange(of: model.selection) { selection in
-                scroll(proxy, to: selection)
+                if selection != clicked { scroll(proxy, to: selection) }
+                clicked = nil
             }
             .onChange(of: model.revealCount) { _ in
                 scroll(proxy, to: model.selection)

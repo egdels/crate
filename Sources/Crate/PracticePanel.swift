@@ -260,7 +260,7 @@ struct WaveformView: View {
 /// each family of repeats, a block for each place it plays. A click on
 /// a block loops that place.
 struct RepeatsView: View {
-    static let rowHeight: CGFloat = 9
+    static let rowHeight: CGFloat = 16
     private static let tints: [Color] = [.orange, .green, .purple, .teal, .pink]
 
     @EnvironmentObject private var model: PlayerModel
@@ -273,9 +273,9 @@ struct RepeatsView: View {
                     let tint = Self.tints[row % Self.tints.count]
                     for place in family.places {
                         let rect = CGRect(
-                            x: place.lowerBound / duration * size.width, y: CGFloat(row) * Self.rowHeight + 1,
+                            x: place.lowerBound / duration * size.width, y: CGFloat(row) * Self.rowHeight + 2,
                             width: max(2, (place.upperBound - place.lowerBound) / duration * size.width - 1),
-                            height: Self.rowHeight - 3)
+                            height: Self.rowHeight - 4)
                         // The place the loop is on stands out.
                         let looped = model.practice.loop.map {
                             abs($0.start - place.lowerBound) < 0.01 && abs($0.end - place.upperBound) < 0.01

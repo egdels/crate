@@ -1312,6 +1312,26 @@ nothing in the repository runs repeats.c or the parity check by
 itself. Lessons: a check that never reaches the end of a track says
 nothing about the end; a figure is only as good as the path the sound
 took to it; a test that cannot fail is none.
+A crash not explained (Mac, 2026-12-02): the installed build aborted
+twice within six minutes, each some 50 s after its start, with AppKit's
+exception out of `_postWindowNeedsUpdateConstraints` (more update
+passes than the window has views), asked for by a SwiftUI scroll view
+(`ScrollViewCommitMutation.apply` during layout the first time,
+`HostingScrollView.updateContext` under the pointer's hit test the
+second); no frame of Crate's in either. The developer was playing a
+track with a loop and the practice panel open, searched and clicked a
+tile of the search. Not reproduced since, by the developer or in
+trials with a copy of the data: the same track, loop and search, the
+window at both sizes in question, real clicks on the tiles and typed
+keys, the height swept point by point. The reports lack the
+exception's text; started from a terminal with stderr kept
+(`.../Contents/MacOS/Crate 2> file`) it would be there. Changed on
+suspicion only: a clicked tile no longer makes the grid scroll to it
+(`AlbumGrid.clicked`; it did, animated, against its own comment), a
+selection from elsewhere still does. Whether that was it is not known.
+The rows of repeats are 16 pt high on the Mac and 32 dp on Android
+since that day (they were 9 and 14: too small to hit); five rows fit a
+phone held upright, on its side the sheet scrolls.
 Tempo per book (both apps): changing the tempo of an offered track sets
 it on every offered track of its album (`PracticeBook.setTempo(_:
 forBook:)` / `withTempo`), key, tuning and loop stay per file; reset

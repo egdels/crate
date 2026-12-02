@@ -144,7 +144,7 @@ fun WaveformBar(model: PlayerViewModel, modifier: Modifier = Modifier) {
     }
 }
 
-private val REPEAT_ROW = 14.dp
+private val REPEAT_ROW = 32.dp
 private val REPEAT_TINTS = listOf(Color(0xFFFF9500), Color(0xFF34C759), Color(0xFFAF52DE), Color(0xFF30B0C7), Color(0xFFFF2D55))
 
 /**
@@ -178,7 +178,7 @@ fun RepeatsBar(model: PlayerViewModel, modifier: Modifier = Modifier) {
                 val looped = loop != null && abs(loop.start - place.start) < 0.01 && abs(loop.end - place.endInclusive) < 0.01
                 drawRoundRect(
                     tint.copy(alpha = if (looped) 1f else 0.55f),
-                    Offset(x, index * row + 2.dp.toPx()), Size(width.coerceAtLeast(3.dp.toPx()), row - 5.dp.toPx()), radius,
+                    Offset(x, index * row + 3.dp.toPx()), Size(width.coerceAtLeast(3.dp.toPx()), row - 6.dp.toPx()), radius,
                 )
             }
         }
