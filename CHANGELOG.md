@@ -7,6 +7,22 @@ version's section from this file as the GitHub release notes.
 
 ## [Unreleased]
 
+### Changed
+
+- The outline in practice has a new look, on the Mac and on Android:
+  broader bars with round ends that stand on one line, a pale
+  reflection under them, a thinner playhead, and the bar under it
+  coloured as far as it has played.
+
+### Fixed
+
+- Mac: on macOS 12 the outline in the practice panel showed stray
+  marks on its tall bars while playing, and after some seconds a
+  stretch of bars ran together into a block.
+- Mac: some MP3 files showed no outline in the practice panel, only a
+  line: files whose length the system estimates a little too long.
+  The outline is now drawn up to where the file really ends.
+
 ## [0.19.0] - 2026-12-02
 
 ### Added

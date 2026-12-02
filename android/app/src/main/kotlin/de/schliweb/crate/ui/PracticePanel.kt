@@ -3,6 +3,7 @@
 
 package de.schliweb.crate.ui
 
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -74,7 +75,7 @@ import kotlin.math.roundToInt
 @Composable
 fun WaveformBar(model: PlayerViewModel, modifier: Modifier = Modifier) {
     val accent = MaterialTheme.colorScheme.primary
-    val bars = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+    val bars = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.26f)
     val playhead = MaterialTheme.colorScheme.onSurface
     var dragged by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     val duration by rememberUpdatedState(model.duration.coerceAtLeast(0.001))
@@ -104,23 +105,39 @@ fun WaveformBar(model: PlayerViewModel, modifier: Modifier = Modifier) {
         val waveform = model.waveform
         if (waveform != null && waveform.levels.isNotEmpty()) {
             val levels = waveform.levels
-            val step = 3.dp.toPx()
+            // The bars stand on one line, which reads easier than bars
+            // grown from the middle, with a pale reflection under it;
+            // the bar under the playhead is coloured as far as it has
+            // played. As on the Mac.
+            val step = 4.dp.toPx()
+            val width = 3.dp.toPx()
             val columns = (size.width / step).toInt().coerceAtLeast(1)
             val scale = 1f / waveform.maximumLevel
+            val base = (size.height * 0.68f).roundToInt().toFloat()
             val playedX = (model.currentTime / duration * size.width).toFloat()
-            val radius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx())
+            val radius = androidx.compose.ui.geometry.CornerRadius(width / 2)
             for (column in 0 until columns) {
                 val from = column * levels.size / columns
                 val to = maxOf(from + 1, (column + 1) * levels.size / columns).coerceAtMost(levels.size)
                 var level = 0f
                 for (i in from until to) if (levels[i] > level) level = levels[i]
                 val relative = level * scale
-                val height = (relative * relative * (size.height - 2)).coerceAtLeast(2.dp.toPx())
+                val height = (relative * relative * (base - 1.dp.toPx())).coerceAtLeast(width)
                 val x = column * step
-                drawRoundRect(
-                    if (x + step / 2 < playedX) accent else bars,
-                    Offset(x, mid - height / 2), Size(step - 1.dp.toPx(), height), radius,
-                )
+                val share = ((playedX - x) / width).coerceIn(0f, 1f)
+                for (below in listOf(false, true)) {
+                    val top = if (below) base + 1.dp.toPx() else base - height
+                    val size = Size(width, if (below) (height * 0.42f).coerceAtLeast(1.5f.dp.toPx()) else height)
+                    val strength = if (below) 0.38f else 1f
+                    if (share < 1f) drawRoundRect(bars.copy(alpha = bars.alpha * strength), Offset(x, top), size, radius)
+                    if (share >= 1f) {
+                        drawRoundRect(accent.copy(alpha = strength), Offset(x, top), size, radius)
+                    } else if (share > 0f) {
+                        clipRect(x, top, x + width * share, top + size.height) {
+                            drawRoundRect(accent.copy(alpha = strength), Offset(x, top), size, radius)
+                        }
+                    }
+                }
             }
         } else {
             drawLine(bars, Offset(0f, mid), Offset(size.width, mid), strokeWidth = 2f)
@@ -140,7 +157,7 @@ fun WaveformBar(model: PlayerViewModel, modifier: Modifier = Modifier) {
             drawLine(accent, Offset(x, 0f), Offset(x, size.height), strokeWidth = 3f)
         }
         val x = (model.currentTime / duration * size.width).toFloat()
-        drawLine(playhead, Offset(x, 0f), Offset(x, size.height), strokeWidth = 4f)
+        drawLine(playhead.copy(alpha = 0.8f), Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.5f.dp.toPx())
     }
 }
 

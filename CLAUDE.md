@@ -1406,6 +1406,26 @@ selection from elsewhere still does. Whether that was it is not known.
 The rows of repeats are 16 pt high on the Mac and 32 dp on Android
 since that day (they were 9 and 14: too small to hit); five rows fit a
 phone held upright, on its side the sheet scrolls.
+The outline (both apps, 2026-12-02, after 0.19.0): bars 3 wide every
+4, round ends, standing on a line at 68 % of the height with a
+reflection of 42 % of their height under it at 38 % strength, the
+playhead 1 pt, the bar under it coloured as far as it has played;
+chosen by the developer from three variants shot side by side, light
+and dark (dimming what lies outside the loop was dropped: in dark mode
+the rest could hardly be read). On macOS 12 (seen in the Monterey VM
+on the Tart window's capture; the developer saw faults on an Intel
+MacBook of 2017; `shot` shows none of it, it is not what the screen
+shows) the old outline, all bars as rounded rectangles in one path,
+had stray caps on the tall bars and after some seconds of playing a
+stretch run together into a block; plain rectangles in one path are
+clean, and so is each rounded bar filled by itself, which is what is
+drawn now (checked there after 50 s and after a seek). `screencapture
+-l <id>` of Tart's own window works (the notes said it does not show
+up for automation). And an outline that never came: `Waveform.read`
+threw the whole file away when the last read failed, which it does
+for an MP3 whose estimated length is a frame too long (one such file
+named by the developer: 1152 frames); a failed read after some sound
+now ends the file, as in the loudness measurement and the repeats.
 Tempo per book (both apps): changing the tempo of an offered track sets
 it on every offered track of its album (`PracticeBook.setTempo(_:
 forBook:)` / `withTempo`), key, tuning and loop stay per file; reset

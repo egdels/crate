@@ -51,7 +51,15 @@ public struct Waveform: Equatable, Sendable {
         // file whose client format could not be set; `read` throws.
         while position < file.length {
             try Task.checkCancellation()
-            try file.read(into: buffer)
+            // A read that fails after some sound is the file's end: the
+            // length of an MP3 without a frame count is an estimate, and
+            // one frame too long it threw the whole outline away.
+            do {
+                try file.read(into: buffer)
+            } catch {
+                if position > 0 { break }
+                throw error
+            }
             let frames = Int(buffer.frameLength)
             guard frames > 0, let data = buffer.floatChannelData else { break }
             // Slice s holds the frames f with f * count / length == s.

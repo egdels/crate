@@ -198,7 +198,7 @@ struct WaveformView: View {
                                  with: .color(.accentColor.opacity(0.7)))
                 }
                 let x = clock.time / duration * size.width
-                context.fill(Path(CGRect(x: x - 1, y: 0, width: 2, height: size.height)), with: .color(.primary))
+                context.fill(Path(CGRect(x: x - 0.5, y: 0, width: 1, height: size.height)), with: .color(.primary.opacity(0.8)))
             }
             .contentShape(Rectangle())
             .gesture(
@@ -228,31 +228,43 @@ struct WaveformView: View {
     /// Bars of the slices' energy (RMS squared), scaled to the loudest
     /// slice. The RMS of a mastered song stays within a few dB, so bars
     /// of it are nearly level; its square spreads quiet and loud apart
-    /// and keeps their order, and the shape of the song shows: what has played in the accent colour,
-    /// the rest grey, with a gap between bars so that they read as bars
-    /// and not as one surface.
+    /// and keeps their order, and the shape of the song shows. The bars
+    /// stand on one line, which reads easier than bars grown from the
+    /// middle, with a pale reflection under it; what has played is in
+    /// the accent colour, the bar under the playhead as far as it has.
     private func drawLevels(_ waveform: Waveform, in context: inout GraphicsContext, size: CGSize, played: Double) {
         let levels = waveform.levels
         guard !levels.isEmpty, size.width > 0 else { return }
-        let pitch: CGFloat = 3
+        let pitch: CGFloat = 4, width: CGFloat = 3
         let columns = max(1, Int(size.width / pitch))
         let scale = 1 / waveform.maximumLevel
-        let mid = size.height / 2
+        let base = (size.height * 0.68).rounded()
         let playedX = CGFloat(played) * size.width
-        var done = Path()
-        var ahead = Path()
+        let grey = Color.primary.opacity(0.26), accent = Color.accentColor
         for column in 0..<columns {
             let from = column * levels.count / columns
             let to = min(max(from + 1, (column + 1) * levels.count / columns), levels.count)
-            let level = levels[from..<to].max() ?? 0
-            let relative = level * scale
-            let height = max(2, CGFloat(relative * relative) * (size.height - 2))
+            let relative = (levels[from..<to].max() ?? 0) * scale
+            let height = max(width, CGFloat(relative * relative) * (base - 1))
             let x = CGFloat(column) * pitch
-            let bar = Path(roundedRect: CGRect(x: x, y: mid - height / 2, width: pitch - 1, height: height), cornerRadius: 1)
-            if x + pitch / 2 < playedX { done.addPath(bar) } else { ahead.addPath(bar) }
+            let share = min(max((playedX - x) / width, 0), 1)
+            // Each bar filled by itself: many rounded bars in one path
+            // came out with stray caps and run together on macOS 12.
+            for (rect, strength) in [
+                (CGRect(x: x, y: base - height, width: width, height: height), 1.0),
+                (CGRect(x: x, y: base + 1, width: width, height: max(1.5, height * 0.42)), 0.38),
+            ] {
+                let bar = Path(roundedRect: rect, cornerRadius: width / 2)
+                if share < 1 { context.fill(bar, with: .color(grey.opacity(strength))) }
+                if share >= 1 {
+                    context.fill(bar, with: .color(accent.opacity(strength)))
+                } else if share > 0 {
+                    var part = context
+                    part.clip(to: Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width * share, height: rect.height)))
+                    part.fill(bar, with: .color(accent.opacity(strength)))
+                }
+            }
         }
-        context.fill(done, with: .color(.accentColor))
-        context.fill(ahead, with: .color(.secondary.opacity(0.45)))
     }
 }
 
