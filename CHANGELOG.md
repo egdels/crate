@@ -7,6 +7,8 @@ version's section from this file as the GitHub release notes.
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-02
+
 ### Changed
 
 - The outline in practice has a new look, on the Mac and on Android:
