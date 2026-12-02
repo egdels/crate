@@ -1037,7 +1037,7 @@ title, artist, year, genre, folder, sort keys and length, their discs
 and track order, the gains (`albumMean`, `playbackGain` loose and in the
 album), the tracks with jump buttons, Recently Added (by the machine's own days, as
 both apps count them since 2026-11-30; Android counted UTC days before;
-seen on the emulator in Berlin's time: a file of 0:30 came before one
+seen on the emulator in a zone ahead of UTC: a file of 0:30 came before one
 of 23:30 the evening before, whose album sorts first), and the hits of a list of searches (a fixed
 few, every album's `artist:` search and its title's first word) as
 counts and a hash of the ids. The tag readers are not compared. A new
