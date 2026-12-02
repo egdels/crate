@@ -9,10 +9,12 @@ on:
   push:
     paths:
       - 'android/**'
+      - 'Sources/CrateDecoders/**'
       - '.github/workflows/android.yml'
   pull_request:
     paths:
       - 'android/**'
+      - 'Sources/CrateDecoders/**'
       - '.github/workflows/android.yml'
   workflow_dispatch:
 
@@ -44,6 +46,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Core tests
         run: ./gradlew :core:test
+      # The gain stage and its limiter, driven as Media3's sink drives them.
+      - name: App tests
+        run: ./gradlew :app:testDebugUnitTest
       - name: Lint
         run: ./gradlew :app:lintDebug
       - name: Build debug APK

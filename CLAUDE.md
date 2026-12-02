@@ -45,6 +45,8 @@ scripts/sync.py [--copy] <source> <target>  # compare two copies of a collection
                                # openrsync would duplicate folders with umlauts on SMB); --copy never deletes
 scripts/parity.sh <folder | library.json> [dir]  # do the Swift and the Kotlin core make the same of these
                                # tracks? writes swift.txt and kotlin.txt and compares them with cmp
+scripts/repeats-check.sh       # does repeats.c find what the Swift core finds? made tracks, the C under
+                               # the sanitizers; CI runs it after the tests
 scripts/bundle.sh              # release build -> build/Crate.app (ad-hoc signed)
 scripts/dmg.sh --universal     # -> build/Crate-<version>.dmg, what a release ships
 scripts/icon.sh                # redraw Packaging/AppIcon.icns, the README PNG and the Android icon
@@ -1310,8 +1312,10 @@ are: a family can chain passages that only overlap (seen on made-up
 chords), the trial counts a command as done when it has only been
 started (`add`, `rescan`), the Info.plist names the Ogg type on every
 macOS, two albums of one folder with the same sort title still tie,
-nothing in the repository runs repeats.c or the parity check by
-itself. Lessons: a check that never reaches the end of a track says
+the parity check of the two cores is run by hand (since 2026-12-02 CI
+runs `scripts/repeats-check.sh` and the app module's tests, the
+release workflow the latter too; before, nothing but a device ran
+repeats.c and no workflow the limiter's tests). Lessons: a check that never reaches the end of a track says
 nothing about the end; a figure is only as good as the path the sound
 took to it; a test that cannot fail is none.
 Second review (2026-12-02, five agents over the seventeen commits

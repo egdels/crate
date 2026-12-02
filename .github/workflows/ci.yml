@@ -21,3 +21,7 @@ jobs:
         run: swift build -v
       - name: Test
         run: swift test
+      # Android's search for repeats is the Swift one in C; nothing else
+      # runs that file outside a device.
+      - name: The C search for repeats against the Swift one
+        run: scripts/repeats-check.sh
