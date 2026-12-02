@@ -30,15 +30,22 @@ public struct AVFoundationMetadataReader: MetadataReader {
         }
         let asset = AVURLAsset(url: url)
         let (duration, common, all) = try await asset.load(.duration, .commonMetadata, .metadata)
-        // The system knows the Ogg container and not every codec in it:
-        // Ogg FLAC (the usual .oga) opens with its tags and no length,
-        // and played as nothing, skipped without a word. No length, no
-        // track.
-        if LibraryScanner.oggExtensions.contains(url.pathExtension.lowercased()), !(duration.seconds > 0) {
-            throw NoSound()
+        // An Ogg file's length comes from the file as it is played: the
+        // asset's is a guess from the file's first part (four minutes
+        // came out as one, and as fifty-four). And the system knows the
+        // Ogg container and not every codec in it: Ogg FLAC (the usual
+        // .oga) opens with its tags and no length, a chained file with
+        // a length and nothing to play, and both played as nothing,
+        // skipped without a word. Nothing to play, no track.
+        var seconds = duration.seconds.isFinite ? duration.seconds : 0
+        if LibraryScanner.oggExtensions.contains(url.pathExtension.lowercased()) {
+            guard let file = try? AVAudioFile(forReading: url), file.length > 0, file.fileFormat.sampleRate > 0 else {
+                throw NoSound()
+            }
+            seconds = Double(file.length) / file.fileFormat.sampleRate
         }
 
-        var meta = TrackMetadata(duration: duration.seconds.isFinite ? duration.seconds : 0)
+        var meta = TrackMetadata(duration: seconds)
         // Containers that carry Vorbis-style comments (key space "vorb",
         // keys TITLE, ARTIST, ALBUM, ...) leave the common key space
         // empty, so each common lookup has a key-name fallback.

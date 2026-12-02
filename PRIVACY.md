@@ -1,6 +1,6 @@
 # Privacy Policy
 
-*Crate for Android and macOS. Effective 2026-10-23. The Android app shows
+*Crate for Android and macOS. Effective 2026-12-02. The Android app shows
 this text under Privacy Policy in its menu.*
 
 ## Who is responsible
@@ -50,7 +50,12 @@ its own. It only reads the music files in the folders you point it at.
   changed them for, by file path, in `practice.json` next to the index,
   so that a song comes back the way you left it. On Android also a
   small waveform per track in the app's cache, made while the loudness
-  is measured, for the Practice sheet.
+  is measured, and the passages a track plays more than once (their
+  start and end times), found when the Practice sheet is opened for
+  it; both for the Practice sheet.
+- **Where an audiobook was left**: for long and spoken-word tracks, the
+  file path, how far into it you were and when, in `bookmarks.json`
+  next to the index, so that a book goes on where you stopped.
 - **Recently played**: the file paths of the last tracks that played,
   newest first and at most a few hundred, in `history.json` next to the
   index, for the Recently Played tile.
@@ -110,7 +115,8 @@ from anyone, of any age.
 ## Deleting your data
 
 Uninstalling the app removes the library index, the favorites, the
-practice settings, the cover thumbnails and the folder grants. Taking
+practice settings, the audiobook positions, the cover thumbnails and
+the folder grants. Taking
 the heart off a track removes it from the favorites file right away;
 setting a track back to its recording's tempo and key and clearing its
 loop removes it from the practice settings. "Remove folder" in the app

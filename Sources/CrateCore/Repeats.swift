@@ -62,6 +62,9 @@ public enum Repeats {
     /// for the row to count, as a share of what the middle one lacks
     /// to being the same.
     static let flat: Float = 0.1
+    /// A cell with less than this share of the loudest cell's energy
+    /// is a pause (45 dB under it).
+    static let quiet: Float = 3.1622777e-5
     /// How many families a track gets at most.
     static let most = 5
     /// Two repeats are about the same passage if their lengths are
@@ -160,6 +163,7 @@ public enum Repeats {
         func cellIndex(_ frame: Int) -> Int { Int(Double(frame * hop + size / 2) / rate / cell) }
         let count = cellIndex(frames - 1) + 1
         var cells = [Float](repeating: 0, count: count * 12)
+        var energy = [Float](repeating: 0, count: count)
         var real = [Float](repeating: 0, count: size / 2)
         var imaginary = [Float](repeating: 0, count: size / 2)
         var buffer = [Float](repeating: 0, count: size)
@@ -178,17 +182,28 @@ public enum Repeats {
                     vDSP_zvmags(&split, 1, &power, 1, vDSP_Length(size / 2))
                 }
             }
-            let row = cellIndex(frame) * 12
+            let index = cellIndex(frame)
+            let row = index * 12
             // Compressed: a loud bass note must not drown the chord.
             for k in 1..<(size / 2) where pitchClass[k] >= 0 {
                 cells[row + pitchClass[k]] += log(1 + 100 * power[k].squareRoot())
+                energy[index] += power[k]
             }
         }
+        // A cell far under the loudest one is a pause, whatever hiss or
+        // hum fills it, and stays all zero: made of length one like the
+        // others, the noise floor of two pauses was the best repeat of
+        // the track.
+        let floor = (energy.max() ?? 0) * quiet
         for c in 0..<count {
             var norm: Float = 0
             for k in 0..<12 { norm += cells[c * 12 + k] * cells[c * 12 + k] }
             norm = norm.squareRoot()
-            if norm > 1e-6 { for k in 0..<12 { cells[c * 12 + k] /= norm } }
+            if norm > 1e-6, energy[c] > floor {
+                for k in 0..<12 { cells[c * 12 + k] /= norm }
+            } else {
+                for k in 0..<12 { cells[c * 12 + k] = 0 }
+            }
         }
         return (cells, count)
     }
@@ -245,8 +260,9 @@ public enum Repeats {
         }
         try Task.checkCancellation()
         // Silence is like nothing, itself included: a place that lies
-        // mostly in digital silence is no repeat. Without this a pause
-        // of ten seconds was a family of its own, and the first.
+        // mostly in a pause (cells `chroma` left at zero) is no repeat.
+        // Without this a pause of ten seconds was a family of its own,
+        // and the first.
         var silentBefore = [Int](repeating: 0, count: n + 1)
         for c in 0..<n {
             var any = false

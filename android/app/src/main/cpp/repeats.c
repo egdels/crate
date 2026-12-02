@@ -34,6 +34,7 @@
 #define LEAST 32            // the shortest repeat, in cells (8 s)
 #define EDGE 0.3f
 #define FLAT 0.1f           // how far a row's best places must beat its middle one
+#define QUIET 3.1622777e-5f  // a cell under this share of the loudest one's energy is a pause
 #define MOST 5              // families a track gets at most
 #define RATIO 0.6
 #define SHARE 0.7
@@ -173,8 +174,9 @@ static float *chroma(const float *samples, size_t total, int *cells_out) {
     size_t frames = (total - SIZE) / HOP + 1;
     int count = (int) ((double) ((frames - 1) * HOP + SIZE / 2) / RATE / CELL) + 1;
     float *cells = calloc((size_t) count * 12, sizeof(float));
-    if (!fft_make(&f) || !window || !re || !im || !pitch_class || !cells) {
-        fft_free(&f); free(window); free(re); free(im); free(pitch_class); free(cells);
+    float *energy = calloc((size_t) count, sizeof(float));
+    if (!fft_make(&f) || !window || !re || !im || !pitch_class || !cells || !energy) {
+        fft_free(&f); free(window); free(re); free(im); free(pitch_class); free(cells); free(energy);
         return NULL;
     }
     // The window and the transform's scale are Accelerate's, so that
@@ -193,21 +195,33 @@ static float *chroma(const float *samples, size_t total, int *cells_out) {
         for (int i = 0; i < SIZE; i++) re[i] = from[i] * window[i];
         fft_run(&f, re, im);
         // A frame belongs to the cell its middle lies in.
-        float *row = cells + (size_t) ((double) (frame * HOP + SIZE / 2) / RATE / CELL) * 12;
+        size_t index = (size_t) ((double) (frame * HOP + SIZE / 2) / RATE / CELL);
+        float *row = cells + index * 12;
         for (int k = 1; k < SIZE / 2; k++) {
             if (pitch_class[k] < 0) continue;
             // Compressed: a loud bass note must not drown the chord.
-            float magnitude = 2 * sqrtf(re[k] * re[k] + im[k] * im[k]);
-            row[pitch_class[k]] += logf(1 + 100 * magnitude);
+            float power = 4 * (re[k] * re[k] + im[k] * im[k]);
+            row[pitch_class[k]] += logf(1 + 100 * sqrtf(power));
+            energy[index] += power;
         }
     }
+    // A cell far under the loudest one is a pause, whatever hiss or hum
+    // fills it, and stays all zero: made of length one like the others,
+    // the noise floor of two pauses was the best repeat of the track.
+    float loudest = 0;
+    for (int c = 0; c < count; c++) if (energy[c] > loudest) loudest = energy[c];
+    float quiet = loudest * QUIET;
     for (int c = 0; c < count; c++) {
         float norm = 0;
         for (int k = 0; k < 12; k++) norm += cells[c * 12 + k] * cells[c * 12 + k];
         norm = sqrtf(norm);
-        if (norm > 1e-6f) for (int k = 0; k < 12; k++) cells[c * 12 + k] /= norm;
+        if (norm > 1e-6f && energy[c] > quiet) {
+            for (int k = 0; k < 12; k++) cells[c * 12 + k] /= norm;
+        } else {
+            for (int k = 0; k < 12; k++) cells[c * 12 + k] = 0;
+        }
     }
-    fft_free(&f); free(window); free(re); free(im); free(pitch_class);
+    fft_free(&f); free(window); free(re); free(im); free(pitch_class); free(energy);
     *cells_out = count;
     return cells;
 }

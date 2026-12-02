@@ -36,6 +36,14 @@ version's section from this file as the GitHub release notes.
 - Android: Recently Added counts the days of the device's time zone,
   as the Mac does, not UTC days. Files copied around midnight are
   grouped as the calendar shows them.
+- Mac: a click on an album no longer moves the grid; the tile is in
+  view already. An album selected from elsewhere, such as a file
+  opened from the Finder, is still scrolled to.
+- Android: a gap in the sound leaves a line in the system log, with
+  the position, the buffer's length and how long it was not filled.
+- The privacy policy names two files it had left out: where an
+  audiobook was left (`bookmarks.json`, since 0.14.0) and, on Android,
+  the repeated passages kept in the app's cache.
 
 ### Fixed
 

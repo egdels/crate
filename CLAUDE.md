@@ -27,7 +27,7 @@ never sees it.
 
 ```sh
 swift build                    # whole package
-swift test                     # 207 tests, Swift Testing, needs Xcode (macro plugins); ~13 s, plays silence
+swift test                     # 208 tests, Swift Testing, needs Xcode (macro plugins); ~13 s, plays silence
 swift run crate-scan <folder>  # tag-reader check against real files, prints gaps
 swift run crate-scan <folder> --lyrics   # counts files with lyrics (USLT/SYLT, ©lyr, FLAC LYRICS, .lrc)
 swift run crate-scan <folder> --loudness # BS.1770 loudness, peak and gain per file, with the speed
@@ -71,7 +71,7 @@ Android, from `android/` (needs JDK 17+, Android SDK with platform 37;
 `ANDROID_HOME` is set on this machine, Gradle 9.7 via the wrapper):
 
 ```sh
-./gradlew :core:test             # 166 JVM tests, ~2 s
+./gradlew :core:test             # 168 JVM tests, ~2 s
 CRATE_MUSIC_DIRS=~/Music/Music/Media.localized ./gradlew :core:test --tests '*TagParserTest*' -i
                                  # also runs the MP3/MP4 parsers over real files (colon-separated dirs)
 ./gradlew :app:testDebugUnitTest # 11 JVM tests in the app module (GainProcessor, also through Media3's pipeline), ~10 s
@@ -591,7 +591,8 @@ gated over all its tracks' blocks from the stored per-track data
 -14 would need a limiter: the peak capped 42 % of the music, 85 % of
 the spoken word; tags keep their -18, stored limited without the
 peak) minus loudness, limited by
-the sample peak (`ReplayGain.limited`). Checked against
+the sample peak (`ReplayGain.limited`; since the limiter a measured
+gain may pass the peak by 3 dB, see "Limiter"). Checked against
 `ffmpeg -af ebur128`: identical LUFS on MP3, M4A and FLAC; the peak
 differs where ffmpeg's decoder exceeds full scale (AVFoundation clips
 at 0 dBFS). `LoudnessAnalyzer` measures what `Loudness.needsMeasuring`
@@ -1312,6 +1313,47 @@ nothing in the repository runs repeats.c or the parity check by
 itself. Lessons: a check that never reaches the end of a track says
 nothing about the end; a figure is only as good as the path the sound
 took to it; a test that cannot fail is none.
+Second review (2026-12-02, five agents over the seventeen commits
+since 0.18.0, the findings checked before acting): nothing that stops
+playback this time. Repaired: an Ogg file's length in the Mac's index
+was the asset's guess from the file's first part (240 s came out as
+62 s, and as 54 minutes; loops, resume and the jump buttons go by that
+length), so an Ogg file's length is now `AVAudioFile`'s, and a file
+that has none (Ogg FLAC, a chained file) is unreadable; a pause with
+hiss or hum in it was a repeat of the next such pause (the silence
+rule saw exact zeros only), so `chroma` leaves a cell at zero whose
+energy between 80 and 2000 Hz is 45 dB under the loudest cell's
+(`quiet`, `QUIET`; the songs tried give the same families as before);
+Android kept every failed search as "no repeats" for good, now only
+the two that are answers (a rate under 11025 Hz, a track that turned
+out too long), and the cache's magic is "PZR2" and goes up with the
+rules; `Repeats.parse` and the cache refuse a place that is none;
+PRIVACY.md names the repeats cache and `bookmarks.json`. Left, known:
+a held tone of 16 s and more inside a moving track is still a family;
+a riff of the very same samples played throughout gives overlapping,
+ragged places, and there C and Swift part; a place may end up to 64 ms
+after the file; on Android the search goes on after the sheet closes
+and a file is decoded to its end after the answer is fixed; the gain
+on Android changes about half a second into the next track on a
+gapless change (the buffer's length; read from Media3's source, not
+seen on a device, and older than the limiter); on the Mac a file at
+another rate than the output's is converted segment by segment, which
+leaves 0.3 ms of ringing near 20 kHz at a gapless join and at each
+pass of a loop (measured offline by the reviewer, not heard), so
+"sample-accurate" holds for equal rates only; the practice panel
+shrinks and grows again at every track change while the repeats are
+read; `parity.sh` reports "different" for paths with precomposed
+characters and for gains that round on a tie; three of the repeats
+tests cannot fail for the rule they name and some fifteen rules have
+no test. For the crash below the reviewer showed a mechanism without
+the exception: with scroll bars always shown the grid's scroller takes
+17 pt, the square tiles shrink and the content with them, and over a
+band of 25 pt of height the layout has no consistent answer (a search
+that leaves a few rows, the practice panel moving the height). To try:
+System Settings > Appearance > Show scroll bars > Always, a search
+with two or three rows, the window's height through the point where
+the grid just fits. If that is it, the click change below does not
+help; room always kept for the scroller would.
 A crash not explained (Mac, 2026-12-02): the installed build aborted
 twice within six minutes, each some 50 s after its start, with AppKit's
 exception out of `_postWindowNeedsUpdateConstraints` (more update
@@ -1341,7 +1383,7 @@ book (practice.json gets both files, reset clears both).
 **Open, in no fixed order:**
 
 1. Released: v0.1.0 (DMG only), v0.2.0 (DMG + signed APK), v0.3.0 to
-   v0.16.0 (DMG + APK + AAB) are published at github.com/egdels/crate,
+   v0.18.0 (DMG + APK + AAB; from 0.17.0 the Linux packages too) are published at github.com/egdels/crate,
    built by `release.yml`. 0.6.0 to 0.6.2 (all 2026-10-14) are
    withdrawn: Android could not play untagged files (0.6.0, 0.6.1) and
    the Mac DMG crashed on Now Playing (all three); 0.6.3 was the first

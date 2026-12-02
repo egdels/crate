@@ -23,6 +23,9 @@ object Repeats {
      *  grows with the square of the length. */
     const val LONGEST = 12 * 60.0
 
+    /** The native search takes no sample rate under this one. */
+    const val LOWEST_RATE = 11_025.0
+
     /** The native search's numbers: how many families, then for each how
      *  many places and each place's start and end. Empty for null and
      *  for anything that does not add up. */
@@ -33,14 +36,18 @@ object Repeats {
         repeat(flat[0].toInt()) {
             if (at >= flat.size) return emptyList()
             val count = flat[at++].toInt()
-            if (count < 2 || at + 2 * count > flat.size) return emptyList()
+            if (count < 2 || count > (flat.size - at) / 2) return emptyList()
             val places = List(count) { flat[at + 2 * it]..flat[at + 2 * it + 1] }
-            if (places.any { it.start < 0 || it.endInclusive <= it.start }) return emptyList()
+            if (!places.all(::sound)) return emptyList()
             at += 2 * count
             families += RepeatFamily(places)
         }
         return families
     }
+
+    /** A place that starts in the track and ends after it starts. */
+    internal fun sound(place: ClosedFloatingPointRange<Double>) =
+        place.start >= 0 && place.endInclusive > place.start && place.endInclusive.isFinite()
 }
 
 /**
@@ -51,7 +58,8 @@ object Repeats {
  * without repeats is kept too (an empty list), or it would be searched
  * every time. In the app's cache, so it may be cleared at any time.
  *
- * Format: "PZR1", size, modified, the family count, then for each
+ * Format: "PZR2" (the number goes up with the search's rules, and what
+ * an older build kept is searched again), size, modified, the family count, then for each
  * family its place count and each place's start and end as doubles.
  */
 class FileRepeatsCache(private val directory: File) {
@@ -69,6 +77,7 @@ class FileRepeatsCache(private val directory: File) {
                     val places = input.readInt()
                     if (places !in 2..10_000) return null
                     RepeatFamily(List(places) { input.readDouble().let { start -> start..input.readDouble() } })
+                        .also { family -> if (!family.places.all(Repeats::sound)) return null }
                 }
             }
         }.getOrNull()
@@ -103,6 +112,6 @@ class FileRepeatsCache(private val directory: File) {
     }
 
     private companion object {
-        val MAGIC = "PZR1".toByteArray()
+        val MAGIC = "PZR2".toByteArray()
     }
 }

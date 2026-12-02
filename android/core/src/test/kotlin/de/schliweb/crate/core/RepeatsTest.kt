@@ -49,6 +49,28 @@ class RepeatsTest {
     }
 
     @Test
+    fun aCountThatIsNoCountGivesNothing() {
+        // Twice 1.5e9 is no Int: it gave an array of that size, not nothing.
+        assertTrue(Repeats.parse(doubleArrayOf(1.0, 1.5e9)).isEmpty())
+        assertTrue(Repeats.parse(doubleArrayOf(1.0, 2.0, Double.NaN, Double.NaN, 1.0, 2.0)).isEmpty())
+        assertTrue(Repeats.parse(doubleArrayOf(1.0, 2.0, 0.0, Double.POSITIVE_INFINITY, 1.0, 2.0)).isEmpty())
+    }
+
+    @Test
+    fun whatAnOlderBuildKeptIsNotAnswered() {
+        val cache = FileRepeatsCache(directory)
+        cache.put(track, listOf(RepeatFamily(listOf(0.0..12.0, 27.0..39.0))))
+        val file = directory.listFiles()!!.single()
+        val bytes = file.readBytes()
+        // The format before the rules changed.
+        file.writeBytes("PZR1".toByteArray() + bytes.drop(4))
+        assertNull(cache.get(track))
+        // And a place that is none.
+        cache.put(track, listOf(RepeatFamily(listOf(12.0..0.0, 27.0..39.0))))
+        assertNull(cache.get(track))
+    }
+
+    @Test
     fun theCacheGivesBackWhatItWasGiven() {
         val cache = FileRepeatsCache(directory)
         assertNull(cache.get(track))

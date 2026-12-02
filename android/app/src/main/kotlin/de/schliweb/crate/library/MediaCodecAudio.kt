@@ -160,16 +160,21 @@ object MediaCodecAudio {
             private var native = 0L
             private var mono = FloatArray(0)
             private var failed = false
+            private var rate = 0.0
+            private var total = 0L
 
             override fun start(sampleRate: Double, channels: Int) {
                 close()
                 failed = false
+                rate = sampleRate
+                total = 0
                 native = NativeRepeats.open(sampleRate.toInt(), 1)
             }
 
             // One channel is all the harmony needs; mixed here, so the
             // native side has one way in.
             override fun add(planar: Array<FloatArray>, frames: Int) {
+                total += frames
                 if (native == 0L || failed || planar.isEmpty()) return
                 if (mono.size < frames) mono = FloatArray(frames)
                 val scale = 1f / planar.size
@@ -184,9 +189,14 @@ object MediaCodecAudio {
             // A rate the search does not take, or a track that turned
             // out longer than its tags said, has no repeats, and that
             // is an answer to keep: null would decode the whole file
-            // again every time the sheet opens.
-            override val result: List<RepeatFamily>
-                get() = if (native == 0L || failed) emptyList() else Repeats.parse(NativeRepeats.finish(native))
+            // again every time the sheet opens. Anything else that
+            // went wrong (no memory) is no answer, and is asked again.
+            override val result: List<RepeatFamily>?
+                get() = when {
+                    rate > 0 && (rate < Repeats.LOWEST_RATE || total / rate > Repeats.LONGEST) -> emptyList()
+                    native == 0L || failed -> null
+                    else -> NativeRepeats.finish(native)?.let(Repeats::parse)
+                }
 
             override fun close() {
                 if (native != 0L) NativeRepeats.close(native)

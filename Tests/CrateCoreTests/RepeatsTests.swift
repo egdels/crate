@@ -104,6 +104,38 @@ import Testing
         #expect(abs(places[0].lowerBound - 0) <= 0.5 && abs(places[1].lowerBound - 32) <= 0.5)
     }
 
+    @Test func twoPausesWithTheirHissAreNoRepeat() throws {
+        // Chords that never come again, and two pauses of twelve
+        // seconds with nothing in them but the last bit's noise.
+        var state: UInt64 = 11
+        func random() -> Double {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return Double(state >> 11) / Double(1 << 53)
+        }
+        let rate = Repeats.rate
+        var samples: [Float] = []
+        func chords(_ seconds: Double) {
+            let end = samples.count + Int(seconds * rate)
+            while samples.count < end {
+                let tones = (0..<3).map { _ in 110 * pow(2, Double(Int(random() * 24)) / 12) }
+                for i in 0..<min(Int(rate * (0.4 + random() * 0.8)), end - samples.count) {
+                    let time = Double(i) / rate
+                    samples.append(Float(tones.reduce(0) { $0 + sin(2 * .pi * $1 * time) } / 5))
+                }
+            }
+        }
+        func hiss(_ seconds: Double) {
+            for _ in 0..<Int(seconds * rate) { samples.append(Float(Int(random() * 3) - 1) / 32_768) }
+        }
+        chords(40); hiss(12); chords(70); hiss(12); chords(30)
+        let (cells, count) = Repeats.chroma(samples)
+        // The pause's cells are left at zero...
+        let pause = Int(46 / Repeats.cell)
+        #expect((0..<12).allSatisfy { cells[pause * 12 + $0] == 0 })
+        // ...and the two pauses are not each other's repeat.
+        #expect(Repeats.families(try Repeats.stripes(cells, count: count), count: count).isEmpty)
+    }
+
     @Test func aShortRiffGoingRoundGivesPlacesOfEightSecondsAndMore() throws {
         // 2.5 s played sixteen times: rounds of 10 s, not of 2.5.
         let (data, count) = cells([("I", 30)] + Array(repeating: ("A", 10), count: 16) + [("O", 30)])
