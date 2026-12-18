@@ -92,7 +92,7 @@ if [ -z "$TOOL" ]; then
             aarch64) SUM=f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158 ;;
             *) echo "no appimagetool known for $ARCH; install one" >&2; exit 1 ;;
         esac
-        curl -fsSL -o "$TOOL.part" "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-$ARCH.AppImage"
+        curl -fsSL --retry 3 --retry-delay 5 -o "$TOOL.part" "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-$ARCH.AppImage"
         echo "$SUM  $TOOL.part" | sha256sum -c - >/dev/null || { echo "appimagetool: wrong checksum" >&2; rm -f "$TOOL.part"; exit 1; }
         mv "$TOOL.part" "$TOOL"
         chmod +x "$TOOL"

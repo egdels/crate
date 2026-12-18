@@ -251,9 +251,16 @@ jobs:
           EXPECTED: ${{ vars.RELEASE_CERT_SHA256 }}
         run: |
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          DIGEST=$("$APKSIGNER" verify --print-certs "Crate-$VERSION.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          # apksigner names the signer by the scheme and the build tools'
+          # version ("Signer #1", "V2 Signer:", "Signer (minSdkVersion=...)"),
+          # so the first digest it prints is taken, whatever stands before it.
+          DIGEST=$("$APKSIGNER" verify --print-certs "Crate-$VERSION.apk" | sed -n 's/^.*certificate SHA-256 digest: //p' | head -1)
           echo "certificate SHA-256: $DIGEST"
-          [[ -n "$DIGEST" ]]
+          if [[ ! "$DIGEST" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::apksigner printed no certificate digest"
+            "$APKSIGNER" verify --print-certs "Crate-$VERSION.apk" || true
+            exit 1
+          fi
           if [[ -z "$EXPECTED" ]]; then
             echo "::warning::RELEASE_CERT_SHA256 is not set: the certificate was not compared"
           elif [[ "$(tr -d ': ' <<< "$EXPECTED" | tr 'A-F' 'a-f')" != "$DIGEST" ]]; then

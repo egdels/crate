@@ -7,10 +7,12 @@ version's section from this file as the GitHub release notes.
 
 ## [Unreleased]
 
-## [0.20.0] - 2026-12-18
+## [0.20.1] - 2026-12-18
 
 A release of repairs: the whole code was reviewed, the older parts for
-the first time, and what the review found is mended here.
+the first time, and what the review found is mended here. (0.20.0 was
+tagged but never published: its build stopped at a new check of the
+release workflow itself.)
 
 ### Changed
 

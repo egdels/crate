@@ -1612,6 +1612,16 @@ a tool keeps is tried with the wrong thing in its place, not only
 with the right one. Still unchecked: the workflows, the media keys on
 their DMG, the Pixel 7a, TalkBack by hand, the x86_64 packages.
 
+The first tag after it, v0.20.0, stopped in the new certificate check:
+apksigner names the signer by scheme and version ("Signer #1" in the
+notes of an older run, "V2 Signer:" from build tools 37), the pattern
+knew one of them and the digest came out empty; the step now takes the
+first "certificate SHA-256 digest" line and prints apksigner's output
+when there is none. The release stayed a draft, as meant: nothing
+public but the tag. 0.20.1 is the same code with that repaired.
+Lesson: a pattern over a tool's output is tried against the tool at
+the version that will run it, or written to need as little as it can.
+
 **Open, in no fixed order:**
 
 1. Released: v0.1.0 (DMG only), v0.2.0 (DMG + signed APK), v0.3.0 to
