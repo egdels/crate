@@ -1618,14 +1618,22 @@ notes of an older run, "V2 Signer:" from build tools 37), the pattern
 knew one of them and the digest came out empty; the step now takes the
 first "certificate SHA-256 digest" line and prints apksigner's output
 when there is none. The release stayed a draft, as meant: nothing
-public but the tag. 0.20.1 is the same code with that repaired.
+public but the tag. 0.20.1 is the same code with that repaired, and
+its run was the workflow changes' first whole one: Xcode 26 found, the
+draft filled by all jobs, thirteen files counted, published. Its DMG,
+downloaded: both slices, the signature valid, a silent trial on this
+Mac (play, tempo, loop, Play Next, quit), and in the Monterey VM as a
+normal run, opened with a song with a cover, two and a half minutes
+of play with Now Playing and no crash report. Not done: a media key
+pressed against it (the developer's own Crate was running here, and
+the VM takes no keys over ssh).
 Lesson: a pattern over a tool's output is tried against the tool at
 the version that will run it, or written to need as little as it can.
 
 **Open, in no fixed order:**
 
 1. Released: v0.1.0 (DMG only), v0.2.0 (DMG + signed APK), v0.3.0 to
-   v0.19.1 (DMG + APK + AAB; from 0.17.0 the Linux packages too) are published at github.com/egdels/crate,
+   v0.20.1 (DMG + APK + AAB; from 0.17.0 the Linux packages too; no 0.20.0, see the third review) are published at github.com/egdels/crate,
    built by `release.yml`. 0.6.0 to 0.6.2 (all 2026-10-14) are
    withdrawn: Android could not play untagged files (0.6.0, 0.6.1) and
    the Mac DMG crashed on Now Playing (all three); 0.6.3 was the first
