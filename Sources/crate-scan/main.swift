@@ -34,7 +34,13 @@ import CrateCore
 import Foundation
 
 let arguments = CommandLine.arguments.dropFirst()
-guard let folderArgument = arguments.first(where: { !$0.hasPrefix("--") }) else {
+// The folder is the first argument that is no flag and no flag's
+// value: "--concurrency 8 <folder>" took "8" for the folder.
+let valued: Set<String> = ["--concurrency", "--parity"]
+let positional = arguments.indices.filter { index in
+    !arguments[index].hasPrefix("--") && !(index > arguments.startIndex && valued.contains(arguments[index - 1]))
+}.map { arguments[$0] }
+guard let folderArgument = positional.first else {
     FileHandle.standardError.write(Data("usage: crate-scan <folder> [--all]\n".utf8))
     exit(2)
 }

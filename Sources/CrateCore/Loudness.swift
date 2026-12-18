@@ -25,13 +25,16 @@ public struct LoudnessMeter {
     private var histogram = LoudnessHistogram()
     private var peak: Float = 0
 
-    public init(sampleRate: Double, channelCount: Int) {
+    /// `weights` says what each channel counts, for a file whose
+    /// channels are in another order than the usual one (the system
+    /// hands out 5.1 AAC as C L R Ls Rs LFE); without them the usual.
+    public init(sampleRate: Double, channelCount: Int, weights: [Double]? = nil) {
         self.sampleRate = sampleRate
         self.channelCount = channelCount
         filters = (0..<channelCount).map { _ in KFilter(sampleRate: sampleRate) }
         // L, R, C count once, LFE not at all, the surrounds 1.41, in the
         // usual order; stereo and mono are the first two.
-        weights = (0..<channelCount).map { index in
+        self.weights = weights.flatMap { $0.count == channelCount ? $0 : nil } ?? (0..<channelCount).map { index in
             guard channelCount >= 6 else { return 1 }
             if index == 3 { return 0 }
             if index == 4 || index == 5 { return 1.41 }

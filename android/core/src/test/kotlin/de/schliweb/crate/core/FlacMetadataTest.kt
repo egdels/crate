@@ -64,6 +64,27 @@ class FlacMetadataTest {
         assertEquals(9, meta.trackTotal)
     }
 
+    /** Some taggers put an ID3v2 tag in front of a FLAC file; the
+     *  stream starts behind it. */
+    @Test
+    fun anId3TagInFrontIsSkipped() {
+        val flac = flacBytes(listOf("TITLE=My Baby"), picture = ByteArray(64) { it.toByte() })
+        val body = "TIT2".toByteArray() + byteArrayOf(0, 0, 0, 6, 0, 0, 0) + "Other".toByteArray() + ByteArray(300)
+        val size = byteArrayOf(0, 0, (body.size shr 7).toByte(), (body.size and 0x7f).toByte())
+        val read = FlacMetadata.read(ByteArrayInputStream("ID3".toByteArray() + byteArrayOf(3, 0, 0) + size + body + flac))
+        assertEquals("My Baby", read.value("TITLE"))
+        assertTrue(kotlin.math.abs(read.duration - 90) < 0.001)
+        assertNotNull(read.cover)
+    }
+
+    @Test
+    fun picturesStayUnreadWhenNotAskedFor() {
+        val flac = flacBytes(listOf("TITLE=My Baby"), picture = ByteArray(64) { it.toByte() })
+        val read = FlacMetadata.read(ByteArrayInputStream(flac), pictures = false)
+        assertEquals("My Baby", read.value("TITLE"))
+        assertEquals(null, read.cover)
+    }
+
     @Test
     fun notAFlacFileThrows() {
         assertFailsWith<FlacMetadata.NotFlac> { FlacMetadata.read(ByteArrayInputStream("not flac at all".toByteArray())) }

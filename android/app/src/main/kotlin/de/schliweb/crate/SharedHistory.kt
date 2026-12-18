@@ -4,6 +4,7 @@
 package de.schliweb.crate
 
 import de.schliweb.crate.core.History
+import de.schliweb.crate.core.JsonHistoryStore
 import de.schliweb.crate.core.HistoryStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +40,9 @@ class SharedHistory(private val store: HistoryStore) {
     suspend fun load() {
         loading.withLock {
             if (loaded) return
-            val saved = withContext(Dispatchers.IO) { runCatching { store.load() }.getOrNull() }
+            val saved = withContext(Dispatchers.IO) {
+                runCatching { store.load() }.onFailure { keepUnreadable((store as? JsonHistoryStore)?.file) }.getOrNull()
+            }
             if (saved != null) _state.value = saved
             loaded = true
         }

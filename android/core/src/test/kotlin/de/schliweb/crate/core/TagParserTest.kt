@@ -301,6 +301,149 @@ class TagParserTest {
         assertTrue(read < 4096, "read $read bytes")
     }
 
+    /** A [ByteSource] that counts what is read from it. */
+    private class Counting(private val inner: ByteSource) : ByteSource {
+        var read = 0L
+        override val size: Long get() = inner.size
+        override fun read(offset: Long, length: Int): ByteArray = inner.read(offset, length).also { read += it.size }
+        override fun close() {}
+    }
+
+    /** A 64-bit size near the top, added to the position, came out
+     *  negative and passed the check: the walk went backwards for ever
+     *  and filled the heap, from a file of 64 bytes. */
+    @Test
+    fun mp4AtomWithAHuge64BitSizeEndsTheWalk() {
+        val evil = be32(1) + "evil".toByteArray() + be32(0x7fffffff) + be32(-16)
+        val title = atom("ilst", atom("©nam", data(1, "Song".toByteArray())))
+        val moov = atom("moov", atom("udta", atom("meta", ByteArray(4), title), atom("free", ByteArray(8)), evil))
+        val file = atom("ftyp", "M4A ".toByteArray(), be32(0)) + moov
+        var outcome: Any? = null
+        val reader = Thread { outcome = runCatching { Mp4Metadata.read(ArrayByteSource(file)).metadata.title } }
+        reader.isDaemon = true
+        reader.start()
+        reader.join(5_000)
+        assertEquals(Result.success("Song"), outcome, "what stands before the atom is read, and the walk ends")
+    }
+
+    /** The scan asks for no pictures: a cover of megabytes is not read
+     *  then, in an MP4 as in an MP3, and the tags around it are. */
+    @Test
+    fun coversStayUnreadWhenNoPicturesAreAskedFor() {
+        val cover = ByteArray(2_000_000) { 7 }
+        val m4a = mp4(
+            moovFirst = true,
+            atom("©nam", data(1, "Song".toByteArray())),
+            atom("covr", data(13, cover)),
+            atom("©alb", data(1, "Album".toByteArray())),
+        )
+        val fromMp4 = Counting(ArrayByteSource(m4a))
+        val mp4Tags = Mp4Metadata.read(fromMp4, pictures = false)
+        assertEquals("Song", mp4Tags.metadata.title)
+        assertEquals("Album", mp4Tags.metadata.album)
+        assertEquals(90.5, mp4Tags.metadata.duration, 0.001)
+        assertNull(mp4Tags.cover)
+        assertTrue(fromMp4.read < 100_000, "read ${fromMp4.read} bytes of the MP4")
+        assertEquals(cover.size, Mp4Metadata.read(ArrayByteSource(m4a)).cover?.data?.size, "asked for, the cover is there")
+
+        val apic = byteArrayOf(0) + "image/jpeg".toByteArray() + byteArrayOf(0, 3, 0) + cover
+        for (version in listOf(3, 4)) {
+            val mp3 = id3v2(version, listOf("TIT2" to text(0, "Song"), "APIC" to apic, "TALB" to text(3, "Album"))) +
+                mp3Frame(1000) + ByteArray(2000)
+            val fromMp3 = Counting(ArrayByteSource(mp3))
+            val tags = Mp3Metadata.read(fromMp3, pictures = false)
+            assertEquals("Song", tags.metadata.title)
+            assertEquals("Album", tags.metadata.album)
+            assertTrue(tags.metadata.duration > 20)
+            assertNull(tags.cover)
+            assertTrue(fromMp3.read < 200_000, "read ${fromMp3.read} bytes of the v2.$version MP3")
+            assertEquals(cover.size, Mp3Metadata.read(ArrayByteSource(mp3)).cover?.data?.size)
+        }
+    }
+
+    /** Old iTunes wrote v2.4 frame sizes plain, not syncsafe: every
+     *  frame behind the first of 128 bytes and more was lost. */
+    @Test
+    fun id3v24WithPlainFrameSizesIsReadToItsEnd() {
+        fun frame(id: String, data: ByteArray) = id.toByteArray() + be32(data.size) + byteArrayOf(0, 0) + data
+        val picture = byteArrayOf(0) + "image/png".toByteArray() + byteArrayOf(0, 3, 0) + ByteArray(300) { 9 }
+        val body = frame("TIT2", text(0, "Song")) + frame("APIC", picture) + frame("TALB", text(0, "Album")) +
+            frame("TPE1", text(0, "Ada Lark")) + ByteArray(16)
+        val tag = "ID3".toByteArray() + byteArrayOf(4, 0, 0) + syncsafe(body.size) + body
+        for (pictures in listOf(true, false)) {
+            val tags = Mp3Metadata.read(ArrayByteSource(tag + mp3Frame(1000) + ByteArray(2000)), pictures)
+            assertEquals("Album", tags.metadata.album)
+            assertEquals("Ada Lark", tags.metadata.artist)
+            if (pictures) assertEquals(300, tags.cover?.data?.size)
+        }
+    }
+
+    @Test
+    fun aSecondId3TagIsReadAndSkipped() {
+        val first = id3v2(3, listOf("TIT2" to text(0, "Song")))
+        val second = id3v2(3, listOf("TALB" to text(0, "Album"), "TIT2" to text(0, "Other")) + List(1) { "TXXX" to ByteArray(100_000) })
+        val meta = Mp3Metadata.read(ArrayByteSource(first + second + mp3Frame(1000) + ByteArray(2000))).metadata
+        assertEquals("Song", meta.title, "the first tag's value counts")
+        assertEquals("Album", meta.album)
+        assertEquals(1000 * 1152 / 44100.0, meta.duration, 0.001)
+    }
+
+    @Test
+    fun id3TextOddities() {
+        fun title(frame: ByteArray) =
+            Mp3Metadata.read(ArrayByteSource(id3v2(3, listOf("TIT2" to frame)) + mp3Frame(1000) + ByteArray(2000))).metadata.title
+        // UTF-16 said to have a BOM and has none: little-endian.
+        assertEquals("Song", title(byteArrayOf(1) + "Song".toByteArray(Charsets.UTF_16LE)))
+        assertEquals("Song", title(byteArrayOf(1, 0xfe.toByte(), 0xff.toByte()) + "Song".toByteArray(Charsets.UTF_16BE)))
+        // A UTF-8 BOM is no part of the title.
+        assertEquals("Song", title(byteArrayOf(3, 0xef.toByte(), 0xbb.toByte(), 0xbf.toByte()) + "Song".toByteArray()))
+        // An odd byte at the end of UTF-16 is left off.
+        assertEquals("Song", title(text(1, "Song") + byteArrayOf(0)))
+    }
+
+    /** An extended header whose size points behind the tag, or is
+     *  negative as an int, is no reason to throw. */
+    @Test
+    fun id3ExtendedHeaderWithAWildSizeIsNoError() {
+        val body = byteArrayOf(0x80.toByte(), 0, 0, 0) + ByteArray(40)
+        val tag = "ID3".toByteArray() + byteArrayOf(3, 0, 0x40) + syncsafe(body.size) + body
+        val meta = Mp3Metadata.read(ArrayByteSource(tag + mp3Frame(1000) + ByteArray(2000))).metadata
+        assertNull(meta.title)
+        assertTrue(meta.duration > 20)
+    }
+
+    /** MIME "-->" is a link, not a picture, and must not be the cover
+     *  in front of a real one. */
+    @Test
+    fun aLinkedPictureIsNoCover() {
+        val link = byteArrayOf(0) + "-->".toByteArray() + byteArrayOf(0, 3, 0) + "http://example.com/a.jpg".toByteArray()
+        val real = byteArrayOf(0) + "image/jpeg".toByteArray() + byteArrayOf(0, 3, 0) + ByteArray(50) { 1 }
+        val tags = Mp3Metadata.read(ArrayByteSource(id3v2(3, listOf("APIC" to link, "APIC" to real)) + mp3Frame(1000) + ByteArray(2000)))
+        assertEquals("image/jpeg", tags.cover?.mimeType)
+        assertEquals(50, tags.cover?.data?.size)
+    }
+
+    @Test
+    fun mp4OdditiesAreRead() {
+        fun file(moov: ByteArray) = atom("ftyp", "M4A ".toByteArray(), be32(0)) + moov + atom("mdat", ByteArray(100))
+        val mvhd = atom("mvhd", ByteArray(12), be32(1000), be32(5000), ByteArray(80))
+        val items = atom("ilst", atom("©nam", data(0, "Song".toByteArray())), atom("trkn", data(0, byteArrayOf(0, 0, 0, 4, 0, 9, 0, 0))))
+        // meta without its version, as QuickTime writes it, and text of data type 0.
+        val quickTime = Mp4Metadata.read(ArrayByteSource(file(atom("moov", mvhd, atom("udta", atom("meta", items)))))).metadata
+        assertEquals("Song", quickTime.title)
+        assertEquals(4, quickTime.trackNumber)
+        // meta straight in moov, without udta.
+        val bare = Mp4Metadata.read(ArrayByteSource(file(atom("moov", mvhd, atom("meta", ByteArray(4), items))))).metadata
+        assertEquals("Song", bare.title)
+        // A length of all ones is "unknown", in both versions of mvhd.
+        val unknown32 = atom("mvhd", ByteArray(12), be32(1000), be32(-1), ByteArray(80))
+        assertEquals(0.0, Mp4Metadata.read(ArrayByteSource(file(atom("moov", unknown32)))).metadata.duration)
+        val unknown64 = atom("mvhd", byteArrayOf(1, 0, 0, 0), ByteArray(16), be32(1000), be32(-1), be32(-1), ByteArray(80))
+        assertEquals(0.0, Mp4Metadata.read(ArrayByteSource(file(atom("moov", unknown64)))).metadata.duration)
+        // An mvhd with nothing in it, the last thing in the file.
+        assertEquals(0.0, Mp4Metadata.read(ArrayByteSource(atom("ftyp", "M4A ".toByteArray(), be32(0)) + atom("moov", atom("mvhd")))).metadata.duration)
+    }
+
     @Test
     fun notAnMp4Throws() {
         assertFailsWith<Mp4Metadata.NotMp4> {

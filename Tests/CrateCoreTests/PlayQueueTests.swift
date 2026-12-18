@@ -137,6 +137,39 @@ import Testing
         #expect(queue.isEmpty)
     }
 
+    /// Entries before the cursor that go too must not push it on: the
+    /// next remaining one is right behind those that stay.
+    @Test func removeAllCountsWhatGoesBeforeTheCursor() {
+        var queue = PlayQueue()
+        queue.replace(with: [b, b, c, a, a], startingAt: 2)
+        queue.removeAll { $0 == b || $0 == c }
+        #expect(queue.entries.map(\.track) == [a, a])
+        #expect(queue.currentEntry?.id == queue.entries[0].id, "the entry that followed the removed ones")
+    }
+
+    @Test func removeUpcomingKeepsWhatPlayedAndWhatPlays() {
+        var queue = PlayQueue()
+        queue.replace(with: [a, b, c, a], startingAt: 1)
+        #expect(queue.upcomingCount == 2)
+        queue.removeUpcoming()
+        #expect(queue.entries.map(\.track) == [a, b])
+        #expect(queue.current == b)
+        #expect(queue.upcoming.isEmpty && queue.upcomingCount == 0)
+        #expect(queue.nextTrack == nil)
+        queue.playNext([c])
+        #expect(queue.upcoming.map(\.track) == [c])
+    }
+
+    /// Shuffled, what follows is not the tail of the list.
+    @Test func removeUpcomingFollowsTheShuffledOrder() {
+        var queue = PlayQueue()
+        queue.replace(with: [a, b, c], startingAt: 2)
+        queue.setShuffle(true)
+        queue.removeUpcoming()
+        #expect(queue.entries.map(\.track) == [c])
+        #expect(queue.current == c)
+    }
+
     @Test func sameTrackTwiceHasTwoEntries() {
         var queue = PlayQueue()
         queue.replace(with: [a, a])

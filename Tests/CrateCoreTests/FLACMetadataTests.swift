@@ -99,6 +99,33 @@ func flacBytes(comments: [String], sampleRate: Int = 44_100, totalSamples: Int =
         #expect(try await AVFoundationArtworkReader().artwork(for: file) == png)
     }
 
+    /// Some taggers put an ID3v2 tag in front of a FLAC file; the
+    /// stream starts behind it.
+    @Test func anID3TagInFrontIsSkipped() async throws {
+        let dir = try TemporaryDirectory()
+        let file = dir.url.appendingPathComponent("x.flac")
+        let body = Data("TIT2".utf8) + Data([0, 0, 0, 6, 0, 0, 0]) + Data("Other".utf8) + Data(repeating: 0, count: 300)
+        let tag = Data("ID3".utf8) + Data([3, 0, 0, 0, 0, UInt8(body.count >> 7), UInt8(body.count & 0x7f)]) + body
+        try (tag + flacBytes(comments: ["TITLE=My Baby"])).write(to: file)
+        let flac = try FLACMetadata.read(file)
+        #expect(flac.value("TITLE") == "My Baby")
+        #expect(abs(flac.duration - 90) < 0.001)
+        #expect(try await AVFoundationMetadataReader().read(file).title == "My Baby")
+    }
+
+    /// A comment that is not UTF-8 does not end the list.
+    @Test func aCommentThatIsNotUTF8DoesNotHideTheRest() {
+        var block = Data()
+        func le(_ n: Int) { block.append(contentsOf: [UInt8(n & 0xff), UInt8(n >> 8 & 0xff), 0, 0]) }
+        le(0); le(3)
+        for comment in [Data("ARTIST=Ada".utf8), Data("TITLE=Caf".utf8) + Data([0xe9]), Data("ALBUM=Songs".utf8)] {
+            le(comment.count); block.append(comment)
+        }
+        let comments = FLACMetadata.vorbisComments(block)
+        #expect(comments.map(\.key) == ["ARTIST", "TITLE", "ALBUM"])
+        #expect(comments.last?.value == "Songs")
+    }
+
     @Test func notAFLACFileThrows() throws {
         let dir = try TemporaryDirectory()
         let file = try dir.file("x.flac", contents: "not flac at all")

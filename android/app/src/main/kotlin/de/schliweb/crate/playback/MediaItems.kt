@@ -37,12 +37,31 @@ fun mediaItems(app: CrateApplication, tracks: List<Track>, albums: List<Album>, 
             measured != null -> measuredAlbum ?: measured.gain ?: 0.0
             else -> ReplayGain.playbackGain(track, asAlbum, albumMean)
         }
-        mediaItem(app, track, byPath[track.id], gain)
+        mediaItem(app, track, byPath[track.id], gain, asAlbum)
     }
 }
 
+/**
+ * The media items of a queue that was written down: with [asAlbum] the
+ * album it was started with is its first track's, and tracks queued
+ * after it from elsewhere (Play Next) are not part of it. They are
+ * levelled on their own, as they were when they were added; one album
+ * gain over all of them took the guest into the album's measurement.
+ */
+fun restoredItems(app: CrateApplication, tracks: List<Track>, albums: List<Album>, asAlbum: Boolean): List<MediaItem> {
+    val first = tracks.firstOrNull()
+    val album = if (asAlbum && first != null) albums.firstOrNull { album -> album.tracks.any { it.id == first.id } } else null
+    if (album == null) return mediaItems(app, tracks, albums, asAlbum)
+    val ids = album.tracks.mapTo(HashSet()) { it.id }
+    val (inAlbum, guests) = tracks.partition { it.id in ids }
+    if (guests.isEmpty()) return mediaItems(app, tracks, albums, asAlbum = true)
+    val ofAlbum = ArrayDeque(mediaItems(app, inAlbum, albums, asAlbum = true))
+    val ofGuests = ArrayDeque(mediaItems(app, guests, albums, asAlbum = false))
+    return tracks.map { if (it.id in ids) ofAlbum.removeFirst() else ofGuests.removeFirst() }
+}
+
 @androidx.annotation.OptIn(UnstableApi::class)
-private fun mediaItem(app: CrateApplication, track: Track, album: Album?, gain: Double): MediaItem {
+private fun mediaItem(app: CrateApplication, track: Track, album: Album?, gain: Double, asAlbum: Boolean): MediaItem {
     val metadata = MediaMetadata.Builder()
         .setTitle(track.title)
         .setArtist(track.artist)
@@ -54,7 +73,10 @@ private fun mediaItem(app: CrateApplication, track: Track, album: Album?, gain: 
         .setReleaseYear(track.year)
         .setGenre(track.genre)
         .setArtworkUri(album?.let { ArtworkBitmapLoader.uri(app.artwork.key(it)) })
-        .setExtras(Bundle().apply { putDouble(PlaybackService.KEY_GAIN, gain) })
+        .setExtras(Bundle().apply {
+            putDouble(PlaybackService.KEY_GAIN, gain)
+            putBoolean(PlaybackService.KEY_AS_ALBUM, asAlbum)
+        })
         .build()
     return MediaItem.Builder()
         .setMediaId(track.id)

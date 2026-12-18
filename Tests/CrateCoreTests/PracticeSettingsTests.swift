@@ -43,6 +43,18 @@ import Testing
         #expect(PracticeLoop(start: -1, end: 2)?.start == 0)
     }
 
+    /// What a file holds obeys the rules of a loop made here.
+    @Test func aLoopReadFromAFileIsCheckedToo() throws {
+        func settings(_ loop: String) throws -> PracticeSettings {
+            try JSONDecoder().decode(PracticeSettings.self, from: Data(#"{"tempo":0.8,"loop":\#(loop)}"#.utf8))
+        }
+        #expect(try settings(#"{"start":30,"end":10}"#).loop == PracticeLoop(start: 10, end: 30))
+        #expect(try settings(#"{"start":-5,"end":10}"#).loop == PracticeLoop(start: 0, end: 10))
+        let none = try settings(#"{"start":10,"end":10.05}"#)
+        #expect(none.loop == nil)
+        #expect(none.tempo == 0.8, "the rest of the settings is kept")
+    }
+
     @Test func loopIsFittedIntoAShorterFile() {
         let loop = PracticeLoop(start: 10, end: 20)!
         #expect(loop.clamped(to: 15) == PracticeLoop(start: 10, end: 15))

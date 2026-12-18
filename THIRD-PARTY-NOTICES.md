@@ -54,3 +54,29 @@ JUnit 4 (Eclipse Public License 1.0) and kotlinx-coroutines-test are used
 by the tests only and are not shipped with the app. The platform's own
 APIs (Storage Access Framework, MediaMetadataRetriever, MediaCodec) are
 part of Android and subject to its license.
+
+## Linux
+
+The Linux prototype in `linux/` bundles the following; the versions are
+in `android/gradle/libs.versions.toml` and `linux/app/build.gradle.kts`:
+
+| Library | License | Used for |
+|---|---|---|
+| Kotlin standard library, kotlinx.coroutines, kotlinx.serialization (JetBrains) | Apache License 2.0 | The language runtime, concurrency, the JSON library index |
+| Compose Multiplatform with Material 3 and Skiko (JetBrains), on AndroidX Compose (Google) and Skia (Google, BSD 3-Clause) | Apache License 2.0 | The user interface |
+| gst1-java-core (the GStreamer project's Java bindings) | GNU Lesser General Public License 3.0 | Calling the system's GStreamer |
+| Java Native Access, JNA (pulled in by gst1-java-core) | Apache License 2.0 or LGPL 2.1 or later, at the user's choice | Loading the GStreamer libraries |
+
+The .deb, .rpm, AppImage and tar.gz also carry a Java runtime made with
+jlink from the OpenJDK the package was built with (Eclipse Temurin in
+the release workflow): GNU General Public License 2 with the Classpath
+Exception; its own notices are in the runtime's `legal` folder. The jar
+does not, and runs on the Java it is started with.
+
+GStreamer itself (LGPL 2.1 or later) and its plugins are not part of
+any package: they are the system's, installed as the package's
+dependencies. The LGPL libraries above are used unchanged, as separate
+jars in the package's `lib/app` folder, which can be replaced there.
+
+The same core as the Android app's reads the tags; the two C decoders
+are not in the Linux packages.

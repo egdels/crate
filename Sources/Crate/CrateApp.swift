@@ -86,7 +86,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// needs macOS 13, so the app opens its own crate://main URL, which
     /// the WindowGroup below handles by showing a window.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if !hasVisibleWindows {
+        // Asked of the player's own window: with only the help window
+        // open "there are visible windows" was true, and the click on
+        // the Dock icon brought nothing back.
+        let help = Help.shown
+        if !NSApp.windows.contains(where: { $0.canBecomeMain && $0.isVisible && $0 !== help }) {
             showWindow()
         }
         return false

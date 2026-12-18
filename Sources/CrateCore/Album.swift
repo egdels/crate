@@ -204,7 +204,9 @@ public struct Album: Identifiable, Hashable, Sendable {
         var start = 0
         while start < keyed.count {
             var end = start + 1
-            while end < keyed.count, naturalCompare(keyed[end].artist, keyed[start].artist) == 0 {
+            // One artist in two spellings ("Beyoncé", "Beyonce") is one
+            // run: apart, each spelling had its own row of years.
+            while end < keyed.count, naturalCompare(keyed[end].artist, keyed[start].artist, exact: false) == 0 {
                 end += 1
             }
             let run = keyed[start..<end]
@@ -358,9 +360,12 @@ public struct Album: Identifiable, Hashable, Sendable {
     }
 
     /// Lowercased, letters and digits only: "Winter-Works" and
-    /// "Winterworks" compare equal, as do "Band" and "Band;".
+    /// "Winterworks" compare equal, as do "Band" and "Band;". A name of
+    /// signs alone ("+", "÷") is its own key: with an empty one such
+    /// albums counted as untagged, and two of them in a folder as one.
     static func looseKey(_ text: String) -> String {
-        String(text.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+        let key = String(text.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+        return key.isEmpty ? text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() : key
     }
 
     /// The parent folder, or the grandparent when the parent is a disc

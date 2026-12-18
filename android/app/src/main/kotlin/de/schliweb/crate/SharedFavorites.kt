@@ -5,6 +5,7 @@ package de.schliweb.crate
 
 import de.schliweb.crate.core.Favorites
 import de.schliweb.crate.core.FavoritesStore
+import de.schliweb.crate.core.JsonFavoritesStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -53,6 +54,7 @@ class SharedFavorites(private val store: FavoritesStore) {
                     store.load()
                 } catch (e: Exception) {
                     _errors.tryEmit("Could not read the favorites: ${e.message}")
+                    keepUnreadable((store as? JsonFavoritesStore)?.file)
                     null
                 }
             }
@@ -75,6 +77,17 @@ class SharedFavorites(private val store: FavoritesStore) {
         }
         return changed
     }
+}
+
+/**
+ * A copy of a file that could not be read, beside it as
+ * "<name>.unreadable": the value starts empty then, and the next change
+ * writes the file anew, which was the end of every heart, mark or
+ * setting in a file that only one build could not read.
+ */
+internal fun keepUnreadable(file: java.io.File?) {
+    if (file == null || !file.exists()) return
+    runCatching { file.copyTo(java.io.File(file.path + ".unreadable"), overwrite = true) }
 }
 
 private fun <T> MutableStateFlow<T>.updateAndGet(change: (T) -> T): T {

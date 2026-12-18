@@ -13,7 +13,10 @@ package de.schliweb.crate.core
 object Mp4Metadata {
     class NotMp4 : java.io.IOException("not an MP4 file")
 
-    fun read(source: ByteSource): ParsedTags {
+    /** Without [pictures] the covers stay unread: the scan wants the
+     *  tags, and a cover of some megabytes read for each of sixteen
+     *  files at once filled the heap. */
+    fun read(source: ByteSource, pictures: Boolean = true): ParsedTags {
         var offset = 0L
         var seen = 0
         while (offset + 8 <= source.size && seen < 64) {
@@ -30,48 +33,108 @@ object Mp4Metadata {
             }
             if (seen == 0 && type != "ftyp") throw NotMp4()
             if (size < headerSize) break
-            if (type == "moov") return parseMoov(moovParts(source, offset + headerSize, offset + size))
-            offset += size
+            // An atom that claims more than the file holds ends there.
+            val end = if (size > source.size - offset) source.size else offset + size
+            if (type == "moov") return parseMoov(moovParts(source, offset + headerSize, end, pictures))
+            offset = end
             seen++
         }
         return ParsedTags(TrackMetadata(), emptyList())
     }
 
     /** Only the `mvhd` and `udta` children of the `moov` body between
-     *  [from] and [to], each read whole (header included) and joined, so
-     *  [parseMoov] sees them as siblings. The `trak` atoms in between
-     *  hold the sample tables, about 600 KB per hour of audio (`stsz`),
-     *  and come before `udta` in iTunes' and ffmpeg's order: reading
-     *  moov whole cost megabytes per audiobook, and a cap cut a long
-     *  book's tags off. */
-    private fun moovParts(source: ByteSource, from: Long, to: Long): ByteArray {
+     *  [from] and [to] (and a `meta` put straight into `moov`), each
+     *  with its header and joined, so [parseMoov] sees them as siblings.
+     *  The `trak` atoms in between hold the sample tables, about 600 KB
+     *  per hour of audio (`stsz`), and come before `udta` in iTunes'
+     *  and ffmpeg's order: reading moov whole cost megabytes per
+     *  audiobook, and a cap cut a long book's tags off. A small `udta`
+     *  is read in one piece; a big one is big by its cover, and is put
+     *  together again from its items without the cover unless the
+     *  [pictures] are asked for, and beyond [MAX_PART] in any case. */
+    private fun moovParts(source: ByteSource, from: Long, to: Long, pictures: Boolean): ByteArray {
         val out = java.io.ByteArrayOutputStream()
+        for (box in boxes(source, from, minOf(to, source.size))) {
+            when (box.type) {
+                "mvhd" -> if (box.size <= SMALL_PART) out.write(source.read(box.start, box.size.toInt()))
+                "udta", "meta" -> when {
+                    box.size <= SMALL_PART || (pictures && box.size <= MAX_PART) ->
+                        out.write(source.read(box.start, box.size.toInt()))
+                    else -> out.write(withoutCovers(source, box, depth = 0))
+                }
+            }
+        }
+        return out.toByteArray()
+    }
+
+    private const val SMALL_PART = 256L * 1024
+    private const val MAX_PART = 16L * 1024 * 1024
+    /** The most one tag may hold when the items are read one by one. */
+    private const val MAX_ITEM = 1024L * 1024
+
+    /** An atom in the file: [start] is its header's offset, [body] its
+     *  content's, [size] counts both. */
+    private class Box(val type: String, val start: Long, val body: Long, val size: Long) {
+        val end: Long get() = start + size
+    }
+
+    /** The atoms between [from] and [to], by their headers alone. */
+    private fun boxes(source: ByteSource, from: Long, to: Long): List<Box> {
+        val out = mutableListOf<Box>()
         var offset = from
-        val end = minOf(to, source.size)
-        while (offset + 8 <= end) {
+        while (offset + 8 <= to && out.size < 4096) {
             val header = source.read(offset, 16)
             if (header.size < 8) break
             var size = header.u32(0)
-            val type = String(header, 4, 4, Charsets.ISO_8859_1)
             var headerSize = 8
             if (size == 1L && header.size >= 16) {
                 size = header.u64(8)
                 headerSize = 16
             } else if (size == 0L) {
-                size = end - offset
+                size = to - offset
             }
-            if (size < headerSize || offset + size > end) break
-            // udta is small apart from the cover; the cap only guards
-            // against a damaged size field.
-            if ((type == "mvhd" || type == "udta") && size <= MAX_PART) {
-                out.write(source.read(offset, size.toInt()))
-            }
+            if (size < headerSize || size > to - offset) break
+            out.add(Box(String(header, 4, 4, Charsets.ISO_8859_1), offset, offset + headerSize, size))
             offset += size
         }
-        return out.toByteArray()
+        return out
     }
 
-    private const val MAX_PART = 16L * 1024 * 1024
+    /** [box] (`udta`, `meta` or `ilst`) as it would be without `covr`:
+     *  header, the containers on the way to the items rebuilt the same
+     *  way, every other child as it is unless it is huge. */
+    private fun withoutCovers(source: ByteSource, box: Box, depth: Int): ByteArray {
+        val body = java.io.ByteArrayOutputStream()
+        var from = box.body
+        if (box.type == "meta") {
+            val probe = source.read(from, 8)
+            if (probe.size == 8 && !startsWithAtom(probe, 0)) {
+                body.write(probe, 0, 4) // version and flags
+                from += 4
+            }
+        }
+        for (child in boxes(source, from, box.end)) {
+            when {
+                child.type == "covr" -> {}
+                (child.type == "meta" || child.type == "ilst") && depth < 3 -> body.write(withoutCovers(source, child, depth + 1))
+                child.size <= MAX_ITEM -> body.write(source.read(child.start, child.size.toInt()))
+            }
+        }
+        val content = body.toByteArray()
+        val size = content.size + 8
+        val header = byteArrayOf((size ushr 24).toByte(), (size ushr 16).toByte(), (size ushr 8).toByte(), size.toByte()) +
+            box.type.toByteArray(Charsets.ISO_8859_1)
+        return header + content
+    }
+
+    /** Whether an atom of a kind `meta` holds starts at [at]: then
+     *  `meta` has no version and flags in front of its children
+     *  (QuickTime writes it so), which read as four bytes of nothing
+     *  before the first child otherwise. */
+    private fun startsWithAtom(b: ByteArray, at: Int): Boolean =
+        at + 8 <= b.size && String(b, at + 4, 4, Charsets.ISO_8859_1) in META_CHILDREN
+
+    private val META_CHILDREN = setOf("hdlr", "ilst", "keys", "free", "mhdr")
 
     private class Atom(val type: String, val start: Int, val end: Int)
 
@@ -79,7 +142,7 @@ object Mp4Metadata {
     private fun children(b: ByteArray, from: Int, to: Int): List<Atom> {
         val out = mutableListOf<Atom>()
         var pos = from
-        while (pos + 8 <= to) {
+        while (pos >= 0 && pos + 8 <= to) {
             var size = b.u32(pos)
             var headerSize = 8
             if (size == 1L && pos + 16 <= to) {
@@ -88,12 +151,23 @@ object Mp4Metadata {
             } else if (size == 0L) {
                 size = (to - pos).toLong()
             }
-            if (size < headerSize || pos + size > to) break
-            out.add(Atom(String(b, pos + 4, 4, Charsets.ISO_8859_1), pos + headerSize, (pos + size).toInt()))
+            // Compared against what is left, not added to the position:
+            // a 64-bit size near the top made that sum negative, the
+            // check passed, and the walk went backwards for ever, an
+            // atom to the list each time, until the heap was full.
+            if (size < headerSize || size > to - pos) break
+            out.add(Atom(String(b, pos + 4, 4, Charsets.ISO_8859_1), pos + headerSize, pos + size.toInt()))
             pos += size.toInt()
         }
         return out
     }
+
+    /** The children of a `meta` atom, with or without its version. */
+    private fun metaChildren(b: ByteArray, meta: Atom): List<Atom> =
+        children(b, if (startsWithAtom(b, meta.start)) meta.start else minOf(meta.start + 4, meta.end), meta.end)
+
+    /** Text atoms some writers mark with data type 0 instead of 1. */
+    private val TEXT_ITEMS = setOf("aART", "soar", "soaa", "soal", "sonm", "soco")
 
     private fun parseMoov(moov: ByteArray): ParsedTags {
         var duration = 0.0
@@ -106,10 +180,10 @@ object Mp4Metadata {
         for (atom in children(moov, 0, moov.size)) {
             when (atom.type) {
                 "mvhd" -> duration = mvhdDuration(moov, atom)
-                "udta" -> for (meta in children(moov, atom.start, atom.end)) {
+                // In `udta` as iTunes and ffmpeg write it, or straight in `moov`.
+                "udta", "meta" -> for (meta in if (atom.type == "meta") listOf(atom) else children(moov, atom.start, atom.end)) {
                     if (meta.type != "meta") continue
-                    // meta is a full atom: version and flags precede its children.
-                    for (ilst in children(moov, meta.start + 4, meta.end)) {
+                    for (ilst in metaChildren(moov, meta)) {
                         if (ilst.type != "ilst") continue
                         for (item in children(moov, ilst.start, ilst.end)) {
                             if (item.type == "----") {
@@ -143,7 +217,7 @@ object Mp4Metadata {
                                     "covr" -> if (payload.isNotEmpty()) {
                                         pictures.add(Picture(3, if (kind == 14) "image/png" else "image/jpeg", payload))
                                     }
-                                    else -> if (kind == 1 && item.type !in text) {
+                                    else -> if ((kind == 1 || kind == 0 && (item.type.startsWith("©") || item.type in TEXT_ITEMS)) && item.type !in text) {
                                         val value = String(payload, Charsets.UTF_8).trim()
                                         if (value.isNotEmpty()) text[item.type] = value
                                     }
@@ -191,17 +265,19 @@ object Mp4Metadata {
     )
 
     private fun mvhdDuration(b: ByteArray, atom: Atom): Double {
+        if (atom.end <= atom.start) return 0.0
         val version = b.u8(atom.start)
         return if (version == 1) {
             if (atom.end - atom.start < 32) return 0.0
             val timescale = b.u32(atom.start + 20)
             val duration = b.u64(atom.start + 24)
-            if (timescale > 0) duration.toDouble() / timescale else 0.0
+            // All ones is "unknown", not 49 days or a negative length.
+            if (timescale > 0 && duration > 0) duration.toDouble() / timescale else 0.0
         } else {
             if (atom.end - atom.start < 24) return 0.0
             val timescale = b.u32(atom.start + 12)
             val duration = b.u32(atom.start + 16)
-            if (timescale > 0) duration.toDouble() / timescale else 0.0
+            if (timescale > 0 && duration != 0xffffffffL) duration.toDouble() / timescale else 0.0
         }
     }
 }

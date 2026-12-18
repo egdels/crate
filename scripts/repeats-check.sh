@@ -4,7 +4,9 @@
 # a scratch folder (a passage that comes again, a track going round, one
 # without repeats), runs both over the very same samples (11025 Hz, one
 # channel, 16 bit) and compares the families; the C runs under the
-# address and undefined-behaviour sanitizers.
+# address and undefined-behaviour sanitizers, and what either finds
+# ends the check (undefined behaviour was only printed once, and any
+# exit code passed as "no repeats").
 #
 #   scripts/repeats-check.sh
 #
@@ -33,13 +35,20 @@ save('again.wav', a + chords(15) + a + chords(20) + a + chords(10))
 save('round.wav', chords(10) + chords(9) * 8 + chords(10))
 save('none.wav', chords(90))
 PY
-cc -O1 -g -fsanitize=address,undefined -ffp-contract=off -DCRATE_REPEATS_CLI \
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -ffp-contract=off -DCRATE_REPEATS_CLI \
     android/app/src/main/cpp/repeats.c -o "$DIR/repeats" -lm
 swift build -c release --product crate-scan >/dev/null
 BIN="$(swift build -c release --show-bin-path)/crate-scan"
 for name in again round none; do
     # A WAV as python writes it is 44 bytes of header and the samples.
-    c="$(tail -c +45 "$DIR/$name.wav" | "$DIR/repeats" 11025 1 || true)"
+    # The tool ends with 1 for a track without repeats; anything else
+    # (2: no memory; a sanitizer's report; a signal) is a failure.
+    code=0
+    c="$(tail -c +45 "$DIR/$name.wav" | "$DIR/repeats" 11025 1)" || code=$?
+    if [ "$code" -gt 1 ]; then
+        echo "repeats.c failed on $name (exit $code)"
+        exit 1
+    fi
     swift="$("$BIN" "$DIR/$name.wav" --repeats | cut -f3)"
     if [ "$c" != "$swift" ]; then
         echo "different for $name:"; echo "  C:     $c"; echo "  Swift: $swift"

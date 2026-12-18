@@ -58,6 +58,9 @@ CANDIDATES = 6         # releases per album whose track lists are fetched
 # --- web ------------------------------------------------------------------
 
 _last_request = {}
+# Requests given up on (the service down, the network gone): an album
+# looked up meanwhile is not "not found".
+_given_up = []
 EMPTY_FOR = 7 * 24 * 3600
 
 def empty(result):
@@ -92,11 +95,15 @@ def fetch(url, pace=0.0, binary=False, cache=True):
             if e.code in (400, 404):
                 result = None
                 break
-            if e.code not in (429, 500, 502, 503, 504): raise
+            if e.code not in (429, 500, 502, 503, 504):
+                # 403 and the like: no answer, and no reason to end the run
+                _given_up.append(url)
+                return None
             time.sleep(1 + attempt)
         except (urllib.error.URLError, TimeoutError, ConnectionError):
             time.sleep(2 + attempt)
     else:
+        _given_up.append(url)
         return None   # not cached: the next run tries again
     if cache and not binary:
         CACHE.mkdir(parents=True, exist_ok=True)
@@ -390,7 +397,14 @@ def save(image, folders):
         for folder in folders:
             target = Path(folder) / ('cover' + ext)
             if any((Path(folder) / ('cover' + e)).exists() for e in ('.jpg', '.png')): continue
-            target.write_bytes(part.read_bytes())
+            # whole or not at all: half a cover.jpg would be the album's
+            # cover from then on, and no later run would replace it
+            unfinished = Path(folder) / ('.cover' + ext + '.part')
+            try:
+                unfinished.write_bytes(part.read_bytes())
+                unfinished.replace(target)
+            finally:
+                if unfinished.exists(): unfinished.unlink()
             written.append(target)
     if not written: raise ValueError('a cover is already there')
     return written
@@ -425,6 +439,7 @@ def main():
                 print(f'{name}: shares its folder with another album without a cover, skipped')
                 tally('shared folder')
                 continue
+            asked = len(_given_up)
             found = musicbrainz_cover(album)
             if use_itunes and (not found or found[0] < MIN_MATCHED or not found[2]):
                 other = itunes_cover(album)
@@ -432,6 +447,10 @@ def main():
             if use_itunes and (not found or found[0] < MIN_DOUBTFUL or not found[2]):
                 found = itunes_audiobook_cover(album) or found
             if not found or found[0] < MIN_DOUBTFUL or not found[2]:
+                if len(_given_up) > asked:
+                    print(f'{name}: not looked up ({len(_given_up) - asked} requests without an answer); run again')
+                    tally('not looked up')
+                    continue
                 print(f'{name}: not found' + (f' (best: {found[1]})' if found else ''))
                 tally('not found')
                 continue

@@ -127,7 +127,21 @@ final class PlayerModel: ObservableObject {
         }
     }
     @Published var volume: Float = 1 {
-        didSet { player.volume = volume }
+        didSet {
+            player.volume = volume
+            volumeDefaults?.set(volume, forKey: "volume")
+        }
+    }
+    /// Where the volume is kept across launches (every launch came up at
+    /// full): the real app's defaults; a trial keeps it to itself.
+    private var volumeDefaults: UserDefaults?
+
+    /// Takes the volume kept there, and keeps it there from now on.
+    func rememberVolume(in defaults: UserDefaults) {
+        if let kept = defaults.object(forKey: "volume") as? Float, kept.isFinite {
+            volume = min(max(kept, 0), 1)
+        }
+        volumeDefaults = defaults
     }
 
     private let library: Library
@@ -231,6 +245,7 @@ final class PlayerModel: ObservableObject {
         // Control Centre entry belong to whatever the user plays.
         if Trial.home == nil {
             model.nowPlaying = NowPlaying(model: model)
+            model.rememberVolume(in: .standard)
         }
         model.trial = Trial(model: model)
         return model
@@ -475,8 +490,11 @@ final class PlayerModel: ObservableObject {
                 // An index from an older version lacks tags this one
                 // reads: re-read the files once, with the grid already up
                 // and the footer showing the progress.
+                // Not awaited here: a file opened from Finder waits for
+                // this task, and would have waited for every file of the
+                // library to be read again (minutes over a share).
                 if await library.needsRescan {
-                    await rescan()
+                    Task { await self.rescan() }
                 } else {
                     startAnalysis()
                 }
@@ -587,10 +605,12 @@ final class PlayerModel: ObservableObject {
         let wasCurrent = current
         queue.removeAll { Library.isUnder($0.url, url) }
         if let wasCurrent, current?.id != wasCurrent.id {
-            stop()
             // The cursor already moved on; nothing is loaded until the user
             // starts something, so the bar should not claim a track either.
+            // Cleared first: `stop` saves, and the track the cursor moved
+            // to is not the one whose position that is.
             queue.clear()
+            stop()
         } else {
             preloadNext()
         }
@@ -739,6 +759,9 @@ final class PlayerModel: ObservableObject {
     /// picks the album gain over the track gain, as ReplayGain intends
     /// for listening to a record as a whole.
     func play(tracks: [Track], startingAt index: Int = 0, asAlbum: Bool = false) {
+        // Nothing to play (the Favorites tile with no favorites, Play
+        // over a search without hits): what plays goes on.
+        guard !tracks.isEmpty else { return }
         queue.replace(with: tracks, startingAt: index)
         setQueueAlbum(asAlbum ? tracks : nil)
         // An audiobook goes on where it was left.
@@ -769,6 +792,8 @@ final class PlayerModel: ObservableObject {
 
     /// What plays after the current track, in playback order.
     var upcoming: [PlayQueue.Entry] { queue.upcoming }
+    /// How many, for the player bar: it asks at every redraw.
+    var upcomingCount: Int { queue.upcomingCount }
 
     /// Queues the tracks right after the one playing. With nothing
     /// playing, they start right away.
@@ -814,9 +839,7 @@ final class PlayerModel: ObservableObject {
 
     /// Empties the queue after the current track.
     func clearUpNext() {
-        for entry in queue.upcoming {
-            queue.remove(entry.id)
-        }
+        queue.removeUpcoming()
         preloadNext()
     }
 
@@ -852,13 +875,25 @@ final class PlayerModel: ObservableObject {
                 return
             }
             rewindAfterPause()
-            player.play()
-            isPlaying = true
+            guard startPlayer() else { return }
             if let current { recordPlay(current) }
             // A restored queue was loaded without the clock running.
             startTicking()
         }
         syncNowPlaying()
+    }
+
+    /// Starts the backend and says whether it plays: without an output
+    /// device the engine does not start, and the bar claimed to play
+    /// with the clock standing.
+    private func startPlayer() -> Bool {
+        player.play()
+        isPlaying = player.isPlaying
+        if !isPlaying {
+            lastError = "Cannot play: the sound output did not start"
+            syncNowPlaying()
+        }
+        return isPlaying
     }
 
     /// The id of the track the backend holds; nil when nothing is loaded.
@@ -972,9 +1007,8 @@ final class PlayerModel: ObservableObject {
             }
             loadArtwork(for: track)
             loadLyrics(for: track)
-            if autoplay {
-                player.play()
-                isPlaying = true
+            restoreFailed = false
+            if autoplay, startPlayer() {
                 recordPlay(track)
             }
             startTicking()
@@ -1050,7 +1084,11 @@ final class PlayerModel: ObservableObject {
             syncNowPlaying()
             return
         }
-        if let current { bookmarks.finish(current) }
+        // Heard to the end only when the end was reached: a file that
+        // stops short (a share that dropped) keeps its mark.
+        if let current, duration <= 0 || player.currentTime >= duration - Bookmarks.endMargin {
+            bookmarks.finish(current)
+        }
         if queue.advance() != nil {
             loadCurrent(autoplay: true)
         } else {
@@ -1099,7 +1137,7 @@ final class PlayerModel: ObservableObject {
     private func tick() {
         guard isPlaying else { return }
         currentTime = player.currentTime
-        if let current { bookmarks.set(current, at: currentTime) }
+        if let current, loadedID == current.id { bookmarks.set(current, at: currentTime) }
         if Date().timeIntervalSince(lastSave) >= 10 {
             savePlayback()
         }
@@ -1292,21 +1330,35 @@ final class PlayerModel: ObservableObject {
     // MARK: - Resume
 
     private var lastSave = Date.distantPast
+    /// Whether `restorePlayback` has had its turn.
+    private var restoreTried = false
+    /// The saved queue's current file did not open at the launch.
+    private var restoreFailed = false
 
     /// Writes down the queue, the cursor and the position, so the next
     /// launch comes up paused right here. Called on every change of
     /// track or mode, on pause, seek and quit, and every ten seconds of
     /// playback; the store rewrites the queue only when it changed.
     func savePlayback() {
+        // Before the last run's queue was looked at there is nothing to
+        // write: a quit while the library still loaded deleted it.
+        guard restoreTried else { return }
         lastSave = Date()
-        if let current { bookmarks.set(current, at: currentTime) }
+        // Only a file the backend holds has a position. One that did not
+        // open (the share is not mounted) stood at 0 here, and that took
+        // an audiobook's mark away and the saved position with it.
+        let loaded = current != nil && loadedID == current?.id
+        if loaded, let current { bookmarks.set(current, at: currentTime) }
         saveBookmarks()
         do {
             guard let currentEntry = queue.currentEntry,
                   let index = queue.entries.firstIndex(where: { $0.id == currentEntry.id }) else {
-                try playbackStore.clear()
+                // What the last run left stays while its file only could
+                // not be opened.
+                if !restoreFailed { try playbackStore.clear() }
                 return
             }
+            guard loaded else { return }
             try playbackStore.save(PlaybackState(
                 trackIDs: queue.entries.map(\.track.id), asAlbum: queueIsAlbum, currentIndex: index,
                 position: currentTime, isShuffled: queue.isShuffled, repeatMode: queue.repeatMode))
@@ -1332,6 +1384,7 @@ final class PlayerModel: ObservableObject {
     /// longer in the library are skipped; if the current one is gone,
     /// nothing is restored.
     private func restorePlayback() {
+        restoreTried = true
         guard current == nil, let state = try? playbackStore.load() else { return }
         let byID = Dictionary(tracks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         guard let currentTrack = byID[state.trackIDs[state.currentIndex]] else { return }
@@ -1359,6 +1412,9 @@ final class PlayerModel: ObservableObject {
             loadedID = currentTrack.id
             loadedAt = Date()
         } catch {
+            // The file is out of reach now, not gone: the saved queue
+            // stays until something else is played.
+            restoreFailed = true
             queue.clear()
             return
         }

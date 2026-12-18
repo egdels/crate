@@ -22,7 +22,10 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -119,12 +122,20 @@ class ArtworkCache(val directory: File, private val reader: ArtworkReader) {
         object Failed : Lookup
     }
 
-    private val memory = object : LruCache<String, Bitmap>(32 * 1024 * 1024) {
+    /** A sixth of the heap, 32 to 128 MB: a thumbnail is up to 1.4 MB,
+     *  and with 32 MB the grid kept 22 of them, fewer than a tablet
+     *  shows, so scrolling back decoded the files again. */
+    private val memory = object : LruCache<String, Bitmap>(
+        (Runtime.getRuntime().maxMemory() / 6).coerceIn(32L * 1024 * 1024, 128L * 1024 * 1024).toInt(),
+    ) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
     private val missing = ConcurrentHashMap.newKeySet<String>()
     private val inFlight = HashMap<String, Deferred<Lookup>>()
     private val lock = Mutex()
+    /** Covers read at once: each holds a file's embedded picture in
+     *  memory, and a fast scroll through a new library asked for dozens. */
+    private val reads = Semaphore(4)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** Albums whose key has been handed out, so the playback service can
      *  resolve an artwork URI back to the album. */
@@ -135,9 +146,14 @@ class ArtworkCache(val directory: File, private val reader: ArtworkReader) {
     suspend fun thumbnail(album: Album): Bitmap? {
         memory.get(album.id)?.let { return it }
         if (album.id in missing) return null
-        val deferred = lock.withLock { inFlight.getOrPut(album.id) { scope.async { lookup(album) } } }
-        val result = deferred.await()
-        lock.withLock { inFlight.remove(album.id) }
+        val deferred = lock.withLock { inFlight.getOrPut(album.id) { scope.async { reads.withPermit { lookup(album) } } } }
+        val result = try {
+            deferred.await()
+        } finally {
+            // Also when the lookup failed: the failure stayed in the map
+            // and answered every later request for the album.
+            withContext(NonCancellable) { lock.withLock { inFlight.remove(album.id) } }
+        }
         return when (result) {
             is Lookup.Found -> result.bitmap.also { memory.put(album.id, it) }
             Lookup.None -> null.also { missing.add(album.id) }
@@ -168,6 +184,11 @@ class ArtworkCache(val directory: File, private val reader: ArtworkReader) {
             val data = try {
                 reader.artwork(track)
             } catch (e: Exception) {
+                failed = true
+                continue
+            } catch (e: OutOfMemoryError) {
+                // A cover too big to hold: none this time, and no crash
+                // of whoever asked.
                 failed = true
                 continue
             } ?: continue

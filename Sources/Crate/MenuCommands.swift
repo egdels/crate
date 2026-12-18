@@ -126,10 +126,10 @@ struct CrateCommands: Commands {
             Button(state.isPlaying ? "Pause" : "Play") { model.togglePlayPause() }
                 .keyboardShortcut(.space, modifiers: [])
                 .disabled(!state.hasCurrent)
-            Button("Next") { model.next() }
+            Button("Next") { typing(#selector(NSResponder.moveToEndOfLine(_:))) { model.next() } }
                 .keyboardShortcut(.rightArrow, modifiers: .command)
                 .disabled(!state.hasNext)
-            Button("Previous") { model.previous() }
+            Button("Previous") { typing(#selector(NSResponder.moveToBeginningOfLine(_:))) { model.previous() } }
                 .keyboardShortcut(.leftArrow, modifiers: .command)
                 .disabled(!state.hasCurrent)
             // For every track, while the bar shows the buttons only for
@@ -174,9 +174,9 @@ struct CrateCommands: Commands {
                 .keyboardShortcut("p", modifiers: [.command, .option])
             Divider()
             Group {
-                Button("Slower") { model.changeTempo(by: -1) }
+                Button("Slower") { typing(#selector(NSResponder.moveToEndOfDocument(_:))) { model.changeTempo(by: -1) } }
                     .keyboardShortcut(.downArrow)
-                Button("Faster") { model.changeTempo(by: 1) }
+                Button("Faster") { typing(#selector(NSResponder.moveToBeginningOfDocument(_:))) { model.changeTempo(by: 1) } }
                     .keyboardShortcut(.upArrow)
                 Divider()
                 Button("Key Down a Semitone") { model.transpose(by: -1) }
@@ -204,11 +204,25 @@ struct CrateCommands: Commands {
                 Button(state.loopOff ? "Turn Loop On" : "Turn Loop Off") { model.toggleLoop() }
                     .keyboardShortcut("3")
                     .disabled(!state.hasSavedLoop)
-                Button("Clear Loop") { model.clearLoop() }
+                Button("Clear Loop") { typing(#selector(NSResponder.deleteToBeginningOfLine(_:))) { model.clearLoop() } }
                     .keyboardShortcut(.delete)
                     .disabled(!state.hasLoop)
             }
             .disabled(!state.hasCurrent)
         }
+    }
+}
+
+/// A menu key that is a text key too (⌘←, ⌘→, ⌘↑, ⌘↓, ⌘⌫): the menu
+/// gets the key before the field does, so while the search field is
+/// typed in the key does there what it does in any text, and the menu's
+/// action only otherwise. ⌘⌫ meant to empty the line cleared the
+/// track's loop.
+@MainActor
+private func typing(_ textAction: Selector, otherwise action: () -> Void) {
+    if let text = NSApp.keyWindow?.firstResponder as? NSText {
+        text.doCommand(by: textAction)
+    } else {
+        action()
     }
 }

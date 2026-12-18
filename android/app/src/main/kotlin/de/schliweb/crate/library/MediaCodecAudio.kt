@@ -49,6 +49,10 @@ interface PcmTarget<R> {
 
     val result: R?
 
+    /** Forgets what came so far: the reader that fed it was not the
+     *  right one for the file, and another starts over. */
+    fun reset()
+
     /** Nothing more will come, whether [result] was asked or not. */
     fun close() {}
 }
@@ -116,6 +120,12 @@ private class MeasureTarget : PcmTarget<MediaCodecAudio.Measured> {
             return MediaCodecAudio.Measured(meter?.finalResult, builder?.result())
         }
 
+    override fun reset() {
+        close()
+        meter = null
+        builder = null
+    }
+
     override fun close() {
         if (native != 0L) NativeAnalysis.close(native)
         native = 0L
@@ -148,6 +158,9 @@ object MediaCodecAudio {
                 builder?.add(planar, frames)
             }
             override val result: Waveform? get() = builder?.result()
+            override fun reset() {
+                builder = null
+            }
         })
 
     /** What the track plays more than once, for the practice sheet
@@ -197,6 +210,13 @@ object MediaCodecAudio {
                     native == 0L || failed -> null
                     else -> NativeRepeats.finish(native)?.let(Repeats::parse)
                 }
+
+            override fun reset() {
+                close()
+                failed = false
+                rate = 0.0
+                total = 0
+            }
 
             override fun close() {
                 if (native != 0L) NativeRepeats.close(native)
@@ -252,7 +272,12 @@ object MediaCodecAudio {
             Log.w(TAG, "own reader failed: ${track.title}: $e")
             false
         }
-        return if (read) target.result else decodeWithPlatform(context, track, target)
+        if (read) return target.result
+        // What the own reader fed before it gave up is not the file's:
+        // a platform decoder that then put out nothing (and so never
+        // started the target anew) handed that back as the measurement.
+        target.reset()
+        return decodeWithPlatform(context, track, target)
     }
 
     /** Samples per [NativeDecoder.read]: 64 MP3 frames, about 1.7 s. */
@@ -354,7 +379,9 @@ object MediaCodecAudio {
                 codec.start()
                 return decode(extractor, codec, target)
             } finally {
-                codec.stop()
+                // stop() throws for a codec that never started, and the
+                // codec was not released then.
+                runCatching { codec.stop() }
                 codec.release()
             }
         } finally {

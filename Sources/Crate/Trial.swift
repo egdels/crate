@@ -76,7 +76,7 @@ final class Trial {
             "file: \(track?.url.path ?? "-")",
             "playing: \(model.isPlaying) position: \(String(format: "%.2f", model.currentTime)) of \(String(format: "%.2f", model.duration))",
             "gain: \(track.map { String(format: "%+.2f dB", model.gain(for: $0)) } ?? "-") volume: \(model.volume)",
-            "queue: \(model.queue.count) entries, \(model.upcoming.count) upcoming, shuffle: \(model.queue.isShuffled) repeat: \(model.queue.repeatMode)",
+            "queue: \(model.queue.count) entries, \(model.upcomingCount) upcoming, shuffle: \(model.queue.isShuffled) repeat: \(model.queue.repeatMode)",
             "favorite: \(track.map { model.isFavorite($0) } ?? false) favorites: \(model.favoriteTracks.count)",
             "lyrics: \(model.lyrics == nil ? "none" : "there") pane: \(model.showsLyrics) upnext: \(model.showsUpNext) practice: \(model.showsPractice)",
             "tempo: \(practice.tempo) key: \(practice.semitones) cents: \(practice.cents) loop: \(practice.loop.map { String(format: "%.2f-%.2f", $0.start, $0.end) } ?? "-") off: \(practice.loopOff)",

@@ -11,7 +11,6 @@ import de.schliweb.crate.core.FlacMetadata
 import de.schliweb.crate.core.MetadataReader
 import de.schliweb.crate.core.Mp3Metadata
 import de.schliweb.crate.core.Mp4Metadata
-import de.schliweb.crate.core.ParsedTags
 import de.schliweb.crate.core.Paths
 import de.schliweb.crate.core.ScannedFile
 import de.schliweb.crate.core.TagText
@@ -37,27 +36,50 @@ class AndroidMetadataReader(private val context: Context) : MetadataReader {
         if (file.fileSize == 0L) throw IOException("empty file: ${file.path}")
         val uri = Uri.parse(file.uri)
         when (Paths.extension(file.path)) {
-            "flac" -> {
-                val stream = context.contentResolver.openInputStream(uri) ?: throw FileNotFoundException(file.path)
-                return@withContext FlacMetadata.read(stream).toTrackMetadata()
+            // The pictures stay unread: the scan has no use for them.
+            "flac" -> flac(uri, file.path)?.let { return@withContext it }
+            "mp3" -> parsed(uri) { Mp3Metadata.read(it, pictures = false).metadata }?.let { return@withContext it }
+            "m4a", "m4b" -> parsed(uri) { Mp4Metadata.read(it, pictures = false).metadata }?.let { own ->
+                if (own.title != null) return@withContext own
+                // An MP4 without a title may be one whose tags sit where
+                // the parser does not look: the retriever is asked, and
+                // heard only when it has a title (for a file without
+                // tags it has a year of 1904 and nothing else).
+                return@withContext runCatching { retrieve(uri) }.getOrNull()?.takeIf { it.title != null } ?: own
             }
-            "mp3" -> parsed(uri, Mp3Metadata::read)?.let { return@withContext it }
-            "m4a", "m4b" -> parsed(uri, Mp4Metadata::read)?.let { return@withContext it }
         }
         retrieve(uri)
     }
 
-    /** The parser's result, or null when it failed or found neither a
-     *  title nor a duration, which is when the retriever gets its turn. */
-    private fun parsed(uri: Uri, parser: (ByteSource) -> ParsedTags): TrackMetadata? {
+    /** The parser's result, or null when it failed or found no length,
+     *  which is when the retriever gets its turn. (A title was enough
+     *  once: a free-format MP3 came in 0:00 long, a file read half was
+     *  taken as it was.) */
+    private fun parsed(uri: Uri, parser: (ByteSource) -> TrackMetadata): TrackMetadata? {
         val meta = try {
-            ContentByteSource(context, uri).use { parser(it).metadata }
+            ContentByteSource(context, uri).use { parser(it) }
         } catch (e: FileNotFoundException) {
             throw e
         } catch (e: Exception) {
             return null
+        } catch (e: OutOfMemoryError) {
+            // A file made to be huge inside; the retriever reads no pictures.
+            return null
         }
-        return if (meta.title != null || meta.duration > 0) meta else null
+        return meta.takeIf { it.duration > 0 && it.duration.isFinite() }
+    }
+
+    /** FLAC by the app's own reader; null (the retriever's turn) for a
+     *  file that is none inside. */
+    private fun flac(uri: Uri, path: String): TrackMetadata? = try {
+        val stream = context.contentResolver.openInputStream(uri) ?: throw FileNotFoundException(path)
+        FlacMetadata.read(stream, pictures = false).toTrackMetadata()
+    } catch (e: FileNotFoundException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    } catch (e: OutOfMemoryError) {
+        null
     }
 
     private fun retrieve(uri: Uri): TrackMetadata {

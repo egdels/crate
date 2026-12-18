@@ -104,4 +104,19 @@ class SearchQueryTest {
         assertEquals(listOf("Costa"), result.albums.map { it.title })
         assertTrue(index.search(SearchQuery("artist:Songs")).albums.isEmpty())
     }
+
+    /** The artist view is by whole words: "Yes" is not "Eyes Adrift". */
+    @Test
+    fun theArtistViewMatchesWholeWords() {
+        val yes = makeTrack("a", artist = "Yes")
+        val eyes = makeTrack("b", artist = "Eyes Adrift")
+        val with = makeTrack("c", artist = "Anderson & Yes!")
+        val query = SearchQuery("artist:Yes")
+        assertTrue(query.matches(yes))
+        assertFalse(query.matches(eyes))
+        assertTrue(query.matches(with))
+        assertTrue(SearchQuery("artist:!!!").matches(makeTrack("d", artist = "!!!")))
+        val index = SearchIndex(Album.group(listOf(yes, eyes, with)))
+        assertEquals(listOf("a", "c"), index.search(query).tracks.map { it.title }.sorted())
+    }
 }

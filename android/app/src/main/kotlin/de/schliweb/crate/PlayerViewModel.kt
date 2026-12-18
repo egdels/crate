@@ -53,6 +53,7 @@ import de.schliweb.crate.library.SafFileSource
 import de.schliweb.crate.core.PlaybackState
 import de.schliweb.crate.playback.PlaybackService
 import de.schliweb.crate.playback.mediaItems
+import de.schliweb.crate.playback.restoredItems
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -413,17 +414,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val keep = (0 until controller.mediaItemCount).filter { !Paths.isUnder(controller.getMediaItemAt(it).mediaId, folder.path) }
                 if (keep.size != controller.mediaItemCount) {
                     if (current?.let { Paths.isUnder(it.path, folder.path) } == true) {
+                        // The service drops the saved queue with it.
                         controller.stop()
                         controller.clearMediaItems()
-                        viewModelScope.launch(playbackWriter) { app.playback.clear() }
                     } else {
-                        for (index in (controller.mediaItemCount - 1) downTo 0) {
-                            if (index !in keep) controller.removeMediaItem(index)
-                        }
+                        val gone = (0 until controller.mediaItemCount).filter { it !in keep }
+                        removeItems(controller, gone)
                     }
                 }
             }
             refresh()
+            // Cancelled above; on with the tracks that are left.
+            startAnalysis()
         }
     }
 
@@ -567,7 +569,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         while (currentCoroutineContext().isActive) {
             if (controller.isPlaying) {
                 currentTime = controller.currentPosition / 1000.0
-                if (++ticks % 40 == 0) savePlayback(controller)
             }
             delay(250)
         }
@@ -576,7 +577,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(playing: Boolean) {
             isPlaying = playing
-            if (!playing) controllerReady.takeIf { it.isCompleted }?.let { viewModelScope.launch { savePlayback(it.await()) } }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -610,7 +610,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         isShuffled = controller.shuffleModeEnabled
         repeatMode = controller.repeatMode
         val id = controller.currentMediaItem?.mediaId
-        val track = id?.let { queued[it] ?: library.track(it) }
+        val track = controller.currentMediaItem?.let { queued[it.mediaId] ?: library.track(it.mediaId) ?: stranger(it) }
         val reported = controller.duration
         reportedDuration = if (reported == C.TIME_UNSET || reported <= 0) 0.0 else reported / 1000.0
         currentTime = controller.currentPosition.coerceAtLeast(0) / 1000.0
@@ -627,7 +627,21 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             if (track != null && controller.playerError == null) lastError = null
         }
         updateUpcoming(controller)
-        savePlayback(controller)
+    }
+
+    /** A track for an item this view model did not queue and the library
+     *  does not hold: a file opened from elsewhere that still plays when
+     *  the activity comes back. Without one the player bar stayed away
+     *  while it played. */
+    private fun stranger(item: MediaItem): Track {
+        val id = item.mediaId
+        val metadata = item.mediaMetadata
+        return Track(
+            uri = id.substringBeforeLast('/'), path = id, fileSize = -1, modified = 0,
+            title = metadata.title?.toString() ?: id.substringAfterLast('/').substringBeforeLast('.'),
+            artist = metadata.artist?.toString(), albumArtist = metadata.albumArtist?.toString(),
+            album = metadata.albumTitle?.toString(),
+        )
     }
 
     /** Walks the timeline from the current item the way the player will,
@@ -645,7 +659,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             index = timeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, controller.shuffleModeEnabled)
             if (index == C.INDEX_UNSET) break
             val id = controller.getMediaItemAt(index).mediaId
-            val track = queued[id] ?: library.track(id) ?: continue
+            val item = controller.getMediaItemAt(index)
+            val track = queued[id] ?: library.track(id) ?: stranger(item)
             entries += QueueEntry(index, track)
         }
         upcoming = entries
@@ -833,7 +848,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         if (tracks.isEmpty()) return
         val items = mediaItems(app, tracks, albums, asAlbum)
         queued = tracks.associateBy { it.id }
-        queueIsAlbum = asAlbum
         val start = index.coerceIn(0, items.size - 1)
         // An audiobook goes on where it was left.
         val position = app.bookmarks.current.position(tracks[start]) ?: 0.0
@@ -862,7 +876,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         withController { controller ->
             when {
                 controller.currentMediaItem == null -> {
-                    queueIsAlbum = false
                     controller.setMediaItems(items, 0, 0L)
                     controller.prepare()
                     controller.play()
@@ -907,9 +920,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Empties the queue after the current track. */
     fun clearUpNext() = withController { controller ->
-        // Highest index first, so the lower ones keep their meaning.
-        for (index in upcoming.map { it.index }.sortedDescending()) {
-            if (index < controller.mediaItemCount && index != controller.currentMediaItemIndex) controller.removeMediaItem(index)
+        removeItems(controller, upcoming.map { it.index }.filter { it != controller.currentMediaItemIndex })
+    }
+
+    /** Takes the items at these indices out, a run of neighbours in one
+     *  call. One by one each call sent the whole remaining queue to the
+     *  system again (the session's legacy queue): for some thousand
+     *  tracks after Play on All Tracks, millions of conversions on the
+     *  main thread. Unshuffled, what is up next is a single run. */
+    private fun removeItems(controller: MediaController, indices: List<Int>) {
+        val sorted = indices.filter { it in 0 until controller.mediaItemCount }.distinct().sortedDescending()
+        var position = 0
+        while (position < sorted.size) {
+            // Highest run first, so the lower ones keep their meaning.
+            var last = position
+            while (last + 1 < sorted.size && sorted[last + 1] == sorted[last] - 1) last++
+            controller.removeMediaItems(sorted[last], sorted[position] + 1)
+            position = last + 1
         }
     }
 
@@ -918,7 +945,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         if (controller.isPlaying) {
             controller.pause()
         } else {
-            if (controller.playbackState == Player.STATE_ENDED) controller.seekTo(0, 0L)
+            // From the lap's first item: shuffled, that is not item 0,
+            // and from there on only the rest of the order played.
+            if (controller.playbackState == Player.STATE_ENDED) {
+                val first = controller.currentTimeline.getFirstWindowIndex(controller.shuffleModeEnabled)
+                controller.seekTo(if (first == C.INDEX_UNSET) 0 else first, 0L)
+            }
             if (controller.playbackState == Player.STATE_IDLE) controller.prepare()
             controller.play()
         }
@@ -986,36 +1018,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     // Resume
 
-    /** Whether the playlist was started as an album, for the gains on
-     *  restore. */
-    private var queueIsAlbum = false
-
-    /** One thread, so the files are written in order. */
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val playbackWriter = Dispatchers.IO.limitedParallelism(1)
-
-    /** Writes down the playlist, the cursor and the position, so the
-     *  next launch comes up paused right here. Called on every item
-     *  transition and state change, on pause, and every ten seconds of
-     *  playback; the store rewrites the playlist only when it changed.
-     *  An empty playlist is not written: the app starts with one, before
-     *  the restore. */
-    private fun savePlayback(controller: MediaController) {
-        val count = controller.mediaItemCount
-        val index = controller.currentMediaItemIndex
-        if (count == 0 || index !in 0 until count) return
-        val state = PlaybackState(
-            trackIds = (0 until count).map { controller.getMediaItemAt(it).mediaId },
-            asAlbum = queueIsAlbum,
-            currentIndex = index,
-            position = controller.currentPosition.coerceAtLeast(0) / 1000.0,
-            isShuffled = controller.shuffleModeEnabled,
-            repeatMode = controller.repeatMode,
-        )
-        viewModelScope.launch(playbackWriter) {
-            runCatching { app.playback.save(state) }
-        }
-    }
+    // The service writes the queue and the position down (it outlives
+    // this view model); here they are only read, once, at the start.
 
     /** Rebuilds the playlist the last run left behind, at the saved
      *  track and position, paused. Tracks no longer in the library are
@@ -1033,11 +1037,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             if (offset == state.currentIndex) index = restored.size
             restored += track
         }
-        val items = withContext(Dispatchers.Default) { mediaItems(app, restored, albums, state.asAlbum) }
+        val items = withContext(Dispatchers.Default) { restoredItems(app, restored, albums, state.asAlbum) }
         // Something was started while this read the state ("open with" on
         // a cold start): that wins over the last session's queue.
         if (controller.mediaItemCount > 0) return
-        queueIsAlbum = state.asAlbum
         queued = restored.associateBy { it.id }
         controller.setMediaItems(items, index, (state.position * 1000).toLong())
         controller.repeatMode = state.repeatMode

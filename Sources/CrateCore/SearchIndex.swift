@@ -44,8 +44,8 @@ public struct SearchIndex: Sendable {
         let trackMatches: [Bool]
         let albumMatches: [Bool]
         if let artist {
-            trackMatches = trackArtists.map { $0.contains(artist) }
-            albumMatches = albumArtists.map { $0.contains(artist) }
+            trackMatches = trackArtists.map { SearchQuery.holdsPhrase($0, artist) }
+            albumMatches = albumArtists.map { SearchQuery.holdsPhrase($0, artist) }
         } else {
             trackMatches = trackTexts.map(matches)
             albumMatches = albumTexts.map(matches)
@@ -64,7 +64,6 @@ public struct SearchIndex: Sendable {
     }
 
     private static func fold(_ text: String, locale: Locale) -> String {
-        // No .widthInsensitive: localizedStandardContains does not ignore width.
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: locale)
+        SearchQuery.fold(text, locale: locale)
     }
 }

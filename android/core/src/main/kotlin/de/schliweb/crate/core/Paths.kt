@@ -85,8 +85,10 @@ private val SORT_FOLDS = mapOf('ø' to "o", 'æ' to "ae", 'œ' to "oe", 'ł' to 
  * Case-insensitive, diacritic-insensitive, and runs of digits compare by
  * value so that "Track 2" sorts before "Track 10". Equal under that rule
  * falls back to the plain comparison, so the order stays total.
+ * Without [exact] that last step is left out, and names that differ in
+ * case or accents alone are equal: one artist in two spellings.
  */
-fun naturalCompare(a: String, b: String): Int {
+fun naturalCompare(a: String, b: String, exact: Boolean = true): Int {
     val x = a.foldedForSorting()
     val y = b.foldedForSorting()
     var i = 0
@@ -113,5 +115,5 @@ fun naturalCompare(a: String, b: String): Int {
         }
     }
     val byLength = (x.length - i).compareTo(y.length - j)
-    return if (byLength != 0) byLength else a.compareTo(b)
+    return if (byLength != 0) byLength else if (exact) a.compareTo(b) else 0
 }

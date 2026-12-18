@@ -61,8 +61,11 @@ releases.
 ## Download
 
 Each release on the Releases page ships one universal DMG (Apple silicon
-and Intel) for macOS 12 Monterey or later, and an APK for Android 10 or
-later. Open it, drag Crate to
+and Intel) for macOS 12 Monterey or later, an APK for Android 10 or
+later, and packages of the Linux prototype (.deb, .rpm, AppImage, tar.gz
+and jar, for x86_64 and arm64; a window with the album grid, the album
+page, transport and volume over the system's GStreamer, without search,
+favorites, lyrics or practice yet). Open the DMG, drag Crate to
 Applications, and start it once via right-click > Open: the app is
 ad-hoc signed, there is no Developer ID behind it, and Gatekeeper asks
 only that first time. Then pick a folder, or choose Crate > Use Crate for
@@ -99,7 +102,8 @@ What the package does:
   a tap on a heart never rewrites the index (`Favorites`)
 - **Practice** settings per file, tempo, key, tuning and an A-B loop,
   in a small file of their own (`PracticeSettings`), played through
-  `AVAudioUnitTimePitch` and a sample-accurate loop in the engine, and
+  `AVAudioUnitTimePitch` and a loop scheduled in the engine (on the
+  sample where the file has the output's rate), and
   a track's outline for the waveform (`Waveform`), with the passages
   it plays more than once to pick as loops (`Repeats`)
 
@@ -196,7 +200,7 @@ as it is).
 scripts/lyrics.py --dry-run <folder>   # everything but writing: see the verdicts first
 scripts/lyrics.py <folder>             # fetch, check and write
 scripts/lyrics.py --check <folder>     # only judge the lyrics files already there
-scripts/lyrics.py --replace <folder>   # also replace lyrics that do not match the audio
+scripts/lyrics.py --replace <folder>   # also replace lyrics that do not match the audio (the old file stays as .old)
 scripts/lyrics.py --time <folder>      # give your own plain .txt lyrics time stamps
 ```
 
@@ -250,7 +254,7 @@ scripts/tags.py --dry-run <folder>       # the report: every change, old -> new
 scripts/tags.py <folder>                 # write
 scripts/tags.py --local <folder>         # only the repairs that need no internet
 scripts/tags.py --no-itunes <folder>     # MusicBrainz only
-scripts/tags.py --undo <journal.json>    # put every old value back
+scripts/tags.py --undo <journal>         # put every old value back
 ```
 
 ## Android

@@ -425,4 +425,40 @@ class AlbumTest {
         assertEquals(folders.sorted(), Album.group(tracks).map { it.folder })
         assertEquals(folders.sorted(), Album.group(tracks.reversed()).map { it.folder })
     }
+
+    /** Albums named by signs alone are albums, each its own: with an
+     *  empty key they counted as untagged and went into one. */
+    @Test
+    fun albumsNamedBySignsAloneStayApart() {
+        val tracks = listOf(
+            makeTrack("a", artist = "Ed", album = "+", track = 1),
+            makeTrack("b", artist = "Ed", album = "÷", track = 1),
+            makeTrack("c", artist = "Ed", album = "+", track = 2),
+        )
+        val albums = Album.group(tracks)
+        assertEquals(listOf("+", "÷"), albums.map { it.title }.sorted())
+        assertEquals(2, albums.first { it.title == "+" }.tracks.size)
+        assertEquals("", Album.looseKey("  "))
+    }
+
+    /** The key keeps what the Swift core's keeps: marks that do not
+     *  compose with their letter, and numbers that are no digits. */
+    @Test
+    fun theKeyKeepsMarksAndNumbers() {
+        assertEquals("की", Album.looseKey("की!"))
+        assertEquals("1½", Album.looseKey("1½"))
+        assertEquals(Album.looseKey("Bjo\u0308rk"), Album.looseKey("Björk"))
+    }
+
+    /** One artist in two spellings is one row of years, not two. */
+    @Test
+    fun anArtistInTwoSpellingsIsOneRun() {
+        val tracks = listOf(
+            makeTrack("a", artist = "Beyoncé", album = "Late", track = 1, year = 2016, folder = "/music/a"),
+            makeTrack("b", artist = "Beyonce", album = "Early", track = 1, year = 2003, folder = "/music/b"),
+            makeTrack("c", artist = "Beyoncé", album = "First", track = 1, year = 1999, folder = "/music/c"),
+        )
+        assertEquals(listOf("First", "Early", "Late"), Album.group(tracks).map { it.title })
+        assertEquals(0, naturalCompare("Beyoncé", "beyonce", exact = false))
+    }
 }

@@ -80,4 +80,14 @@ class LyricsTest {
         assertEquals("Grüße", Lyrics.decode(latin))
         assertEquals("Grüße", Lyrics.decode("Grüße".toByteArray()))
     }
+
+    /** Old Mac files end their lines with a lone CR; Windows' "Unicode"
+     *  text is UTF-16 with a byte order mark. */
+    @Test
+    fun loneCarriageReturnsAndUtf16AreRead() {
+        assertEquals(listOf("One", "Two"), Lyrics.parse("[00:01.00]One\r[00:02.00]Two\r").lines.map { it.text })
+        val text = "[00:01.00]Süß\n"
+        assertEquals(text, Lyrics.decode(byteArrayOf(0xff.toByte(), 0xfe.toByte()) + text.toByteArray(Charsets.UTF_16LE)))
+        assertEquals(text, Lyrics.decode(byteArrayOf(0xfe.toByte(), 0xff.toByte()) + text.toByteArray(Charsets.UTF_16BE)))
+    }
 }

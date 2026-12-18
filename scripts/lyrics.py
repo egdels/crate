@@ -21,9 +21,10 @@ its words were heard, else it is kept as text. The result goes to
 lyrics/<name>.lrc or .txt next to the file, which is where Crate looks.
 A lyrics file that is already there is judged the same way and reported
 (a lyrics downloader once filed an unrelated song under a track's
-title); only --replace removes one that failed the check, when
+title); only --replace takes one that failed the check away, when
 the new lyrics are heard better, and swaps a plain .txt for a confirmed
-.lrc of the same song. The app itself never goes online.
+.lrc of the same song. A file that makes way is kept beside the new
+one as <name>.old, which the apps do not read. The app itself never goes online.
 
 Needs ffmpeg, whisper-cli (brew install whisper-cpp) and a ggml model,
 by default ~/.cache/whisper-cpp/ggml-large-v3-turbo.bin from
@@ -335,6 +336,26 @@ def main(argv):
     for k, v in sorted(counts.items(), key=lambda kv: -kv[1]): print(f'{v:5d}  {k}')
     return 0
 
+def put(target, text):
+    """The whole file or none: the apps read what lies there."""
+    part = target.with_name('.' + target.name + '.part')
+    try:
+        part.write_text(text)
+        part.replace(target)
+    finally:
+        if part.exists(): part.unlink()
+
+def retire(path):
+    """A lyrics file that another takes the place of is moved aside, not
+    deleted: the script judges by ear, and its ear is whisper's. The apps
+    do not read the name."""
+    aside = path.with_name(path.name + '.old')
+    n = 1
+    while aside.exists():
+        n += 1
+        aside = path.with_name(f'{path.name}.old{n}')
+    path.rename(aside)
+
 def handle(file, model, out_dir, dry, check_only, replace, time_own=False):
     """One file's verdict; writes its lyrics file unless dry or check_only."""
     if True:
@@ -349,8 +370,8 @@ def handle(file, model, out_dir, dry, check_only, replace, time_own=False):
                 verdict = f'own .txt timed by whisper ({heard:.0%} of the lines heard)'
                 if not dry:
                     target = own[0].with_suffix('.lrc')
-                    target.write_text(''.join(f'{stamp(t)}{body}\n' for (t, _), (_, body) in zip(aligned, lines)))
-                    own[0].unlink()
+                    put(target, ''.join(f'{stamp(t)}{body}\n' for (t, _), (_, body) in zip(aligned, lines)))
+                    retire(own[0])
             else:
                 verdict = f'own .txt kept: too little heard for stamps ({heard:.0%})'
         elif own and not replace:
@@ -392,8 +413,16 @@ def handle(file, model, out_dir, dry, check_only, replace, time_own=False):
                     verdict = f'text, too little heard for stamps ({heard:.0%}), kept as text'
                     output, ext = text, '.txt'
                 if own and replace:
-                    own_heard = hear(file, model, own[1])[2]
-                    own_ok = own_heard >= MIN_HEARD_OWN and (own[0].suffix == '.txt' or (check(*hear(file, model, own[1])[:2]) or {}).get('confirmed'))
+                    own_lines, own_aligned, own_heard = hear(file, model, own[1])
+                    # An .lrc too short to check has not failed; a long one
+                    # with too few lines heard for a check has: the lyrics
+                    # of another song, given as the prompt, are "heard" in
+                    # part, a word here and there, but hardly a line's start.
+                    timed = own[0].suffix == '.lrc'
+                    own_check = check(own_lines, own_aligned) if timed else None
+                    short = sum(s is not None for s, _ in own_lines) < MIN_CHECKED
+                    own_ok = own_heard >= MIN_HEARD_OWN and (
+                        not timed or (own_check['confirmed'] if own_check else short))
                     if own_ok and not (own[0].suffix == '.txt' and ext == '.lrc'):
                         verdict = f'own {own[0].suffix} kept: it passed the check'
                     elif heard <= own_heard:
@@ -405,9 +434,9 @@ def handle(file, model, out_dir, dry, check_only, replace, time_own=False):
                     folder.mkdir(parents=True, exist_ok=True)
                     target = folder / (file.stem + ext)
                     if own and replace:
-                        target.write_text(output.rstrip('\n') + '\n')
-                        if own[0] != target: own[0].unlink()
-                    elif not target.exists(): target.write_text(output.rstrip('\n') + '\n')
+                        retire(own[0])
+                        put(target, output.rstrip('\n') + '\n')
+                    elif not target.exists(): put(target, output.rstrip('\n') + '\n')
         return verdict
 
 STOPWORDS = {

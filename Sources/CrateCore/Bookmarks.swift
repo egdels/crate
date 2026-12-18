@@ -28,7 +28,7 @@ public struct Bookmarks: Equatable, Sendable {
     /// Closer to the start than this is no place worth coming back to.
     static let minimumPosition: TimeInterval = 5
     /// Closer to the end than this, the file counts as heard.
-    static let endMargin: TimeInterval = 10
+    public static let endMargin: TimeInterval = 10
 
     public private(set) var entries: [String: Mark]
 

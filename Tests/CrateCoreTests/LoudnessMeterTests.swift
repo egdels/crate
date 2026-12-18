@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Christian Kierdorf
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import AVFoundation
 import Foundation
 import Testing
 @testable import CrateCore
@@ -79,6 +80,47 @@ import Testing
         var meter = LoudnessMeter(sampleRate: 48_000, channelCount: 1)
         meter.add(sine(dBFS: -23, seconds: 4, sampleRate: 48_000, channels: 1))
         #expect(abs(meter.result!.loudness! - -26.01) < 0.1)
+    }
+
+    /// A surround file's channels count by its own layout, not by
+    /// their place: the system hands out 5.1 AAC as C L R Ls Rs LFE.
+    @Test func surroundChannelsCountByTheFilesLayout() throws {
+        func weights(_ tag: AudioChannelLayoutTag) throws -> [Double]? {
+            let layout = try #require(AVAudioChannelLayout(layoutTag: tag))
+            return LoudnessMeter.weights(for: AVAudioFormat(standardFormatWithSampleRate: 48_000, channelLayout: layout))
+        }
+        #expect(try weights(kAudioChannelLayoutTag_MPEG_5_1_D) == [1, 1, 1, 1.41, 1.41, 0])
+        #expect(try weights(kAudioChannelLayoutTag_MPEG_5_1_A) == [1, 1, 1, 0, 1.41, 1.41])
+        #expect(try weights(kAudioChannelLayoutTag_Stereo) == nil)
+        // The bass channel alone is silence, wherever it stands.
+        var meter = LoudnessMeter(sampleRate: 48_000, channelCount: 6, weights: [1, 1, 1, 1.41, 1.41, 0])
+        let tone = sine(dBFS: -23, seconds: 2, sampleRate: 48_000, channels: 1)[0]
+        let silence = [Float](repeating: 0, count: tone.count)
+        meter.add([silence, silence, silence, silence, silence, tone])
+        #expect(meter.finalResult.loudness == nil)
+    }
+
+    /// Samples that are no numbers count as silence: one infinite
+    /// sample made the peak infinite, and no save went through after.
+    @Test func samplesThatAreNoNumbersAreSilence() throws {
+        let dir = try TemporaryDirectory()
+        let url = dir.url.appendingPathComponent("odd.wav")
+        let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)!
+        let frames = 48_000 * 2
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames))!
+        buffer.frameLength = AVAudioFrameCount(frames)
+        for c in 0..<2 {
+            let samples = buffer.floatChannelData![c]
+            for i in 0..<frames { samples[i] = Float(0.1 * sin(2 * Double.pi * 440 * Double(i) / 48_000)) }
+            samples[1000] = .infinity
+            samples[2000] = .nan
+            samples[3000] = -.infinity
+        }
+        try AVAudioFile(forWriting: url, settings: format.settings).write(from: buffer)
+        let measured = try #require(try LoudnessMeter.measure(url))
+        #expect(measured.peak.isFinite && measured.peak < 0.11)
+        #expect(measured.loudness.map { $0.isFinite && $0 < -15 && $0 > -30 } == true)
+        _ = try JSONEncoder().encode(measured)
     }
 
     @Test func albumGainIsGatedOverAllTracks() {

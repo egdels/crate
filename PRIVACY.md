@@ -1,7 +1,7 @@
 # Privacy Policy
 
-*Crate for Android and macOS. Effective 2026-12-02. The Android app shows
-this text under Privacy Policy in its menu.*
+*Crate for Android, macOS and Linux. Effective 2026-12-18. The Android
+app shows this text under Privacy Policy in its menu.*
 
 ## Who is responsible
 
@@ -72,8 +72,15 @@ its own. It only reads the music files in the folders you point it at.
 
 All of this stays on your device and in the app's own storage. Nothing is
 backed up by Crate itself; the Android system may include the app's data
-in a device backup you have set up with Google, under the terms of that
-backup service, not of Crate.
+in a device backup you have set up with Google, or carry it over to a
+new phone, under the terms of that service, not of Crate. Crate leaves
+the library index and the queue out of both (they name files through
+folder grants a new phone does not have); the favorites, the history,
+the audiobook positions, the practice settings and the measured loudness
+are in.
+
+The Linux prototype keeps its index in `$XDG_DATA_HOME/crate` (usually
+`~/.local/share/crate`) and stores nothing else yet.
 
 ## What the system sees
 
@@ -104,8 +111,9 @@ permission.
 
 Crate contains no third-party SDKs for advertising, analytics or crash
 reporting. On Android it uses the AndroidX and Media3 libraries from the
-Android Open Source Project, which run locally and do not contact any
-server. No data is shared with anyone.
+Android Open Source Project, on Linux Compose Multiplatform and the
+system's GStreamer; they run locally and do not contact any server. No
+data is shared with anyone.
 
 ## Children
 
@@ -114,9 +122,11 @@ from anyone, of any age.
 
 ## Deleting your data
 
-Uninstalling the app removes the library index, the favorites, the
-practice settings, the audiobook positions, the cover thumbnails and
-the folder grants. Taking
+Uninstalling the app removes everything it stored: the library index,
+the favorites, the measured loudness, the practice settings, the
+audiobook positions, the history, the queue, the cover thumbnails and
+the folder grants. What a device backup holds (see above) is the
+backup service's to delete, and comes back with a restore. Taking
 the heart off a track removes it from the favorites file right away;
 setting a track back to its recording's tempo and key and clearing its
 loop removes it from the practice settings. "Remove folder" in the app
@@ -124,7 +134,10 @@ drops that folder's entries from the index, the favorites and the
 practice settings. On
 macOS, deleting
 `~/Library/Application Support/Crate/` removes everything Crate has ever
-written. Your music files are never touched.
+written apart from a few preferences (window size, volume, whether the
+practice panel is open), which `defaults delete de.schliweb.crate`
+removes; on Linux, deleting the folder named above. Your music files
+are never touched.
 
 ## Changes
 

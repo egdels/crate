@@ -18,23 +18,44 @@ object Mp3Metadata {
      *  second step. */
     private const val HEAD = 64 * 1024
 
-    fun read(source: ByteSource): ParsedTags {
-        var head = source.read(0, HEAD)
-        var fields = Id3v2.Tag()
-        var tagSize = 0
-        if (head.size >= 10 && head[0] == 'I'.code.toByte() && head[1] == 'D'.code.toByte() && head[2] == '3'.code.toByte()) {
-            tagSize = 10 + Id3v2.syncsafe(head, 6)
-            if (head.u8(5) and 0x10 != 0) tagSize += 10 // footer (v2.4)
-            if (tagSize > head.size) head = source.read(0, tagSize + 4096)
-            fields = Id3v2.parse(head.copyOfRange(0, minOf(tagSize, head.size)))
+    /** A tag up to this size is read in one piece; a bigger one is big
+     *  by its picture. */
+    private const val SMALL_TAG = 256 * 1024
+
+    /** Without [pictures] the covers stay unread: the scan wants the
+     *  tags, and a cover of some megabytes, held in several copies for
+     *  each of sixteen files at once, filled the heap. */
+    fun read(source: ByteSource, pictures: Boolean = true): ParsedTags {
+        val head = source.read(0, HEAD)
+        fun bytes(offset: Long, length: Int): ByteArray =
+            if (offset + length <= head.size) head.copyOfRange(offset.toInt(), offset.toInt() + length) else source.read(offset, length)
+
+        // One tag, or several one after the other (a second tagger put
+        // its own in front): the first value of each field counts, and
+        // the audio starts behind the last.
+        val fields = Id3v2.Tag()
+        var audioStart = 0L
+        for (round in 0 until 4) {
+            val header = bytes(audioStart, 10)
+            if (header.size < 10 || header[0] != 'I'.code.toByte() || header[1] != 'D'.code.toByte() || header[2] != '3'.code.toByte()) break
+            var tagSize = 10 + Id3v2.syncsafe(header, 6)
+            if (header.u8(5) and 0x10 != 0) tagSize += 10 // footer (v2.4)
+            // Frame by frame only where the frames can be told apart in
+            // the file: not under the unsynchronisation of v2.2 and v2.3,
+            // which runs over the whole tag.
+            val wholeTagUnsync = header.u8(5) and 0x80 != 0 && header.u8(3) < 4
+            val tag = if (tagSize <= SMALL_TAG || pictures || wholeTagUnsync) bytes(audioStart, tagSize)
+                else Id3v2.withoutPictures(source, audioStart, tagSize)
+            fields.fill(Id3v2.parse(tag))
+            audioStart += tagSize
         }
         var meta = fields.toTrackMetadata()
         val tail = if (source.size >= 128) source.read(source.size - 128, 128) else ByteArray(0)
         val id3v1 = Id3v1.parse(tail)
         if (id3v1 != null) meta = merge(meta, id3v1)
         val audioEnd = source.size - (if (id3v1 != null) 128 else 0)
-        val audio = if (head.size >= tagSize + 4096) head.copyOfRange(tagSize, head.size) else source.read(tagSize.toLong(), 8192)
-        meta = meta.copy(duration = duration(audio, audioEnd - tagSize))
+        val audio = if (head.size >= audioStart + 4096) head.copyOfRange(audioStart.toInt(), head.size) else source.read(audioStart, 8192)
+        meta = meta.copy(duration = duration(audio, audioEnd - audioStart))
         return ParsedTags(meta, fields.pictures, fields.lyrics)
     }
 
@@ -164,6 +185,12 @@ internal object Id3v2 {
         val text = LinkedHashMap<String, String>()
         val pictures = mutableListOf<Picture>()
 
+        /** Takes what [other] has and this one lacks. */
+        fun fill(other: Tag) {
+            for ((key, value) in other.text) text.putIfAbsent(key, value)
+            pictures.addAll(other.pictures)
+        }
+
         fun toTrackMetadata(): TrackMetadata {
             val track = text["TRCK"]?.let(TagText::numberAndTotal)
             val disc = text["TPOS"]?.let(TagText::numberAndTotal)
@@ -223,6 +250,88 @@ internal object Id3v2 {
     fun syncsafe(b: ByteArray, i: Int): Int =
         (b.u8(i) and 0x7f shl 21) or (b.u8(i + 1) and 0x7f shl 14) or (b.u8(i + 2) and 0x7f shl 7) or (b.u8(i + 3) and 0x7f)
 
+    /** Whether a frame, padding or the end of the tag may start at [at]. */
+    private fun frameMayStart(body: ByteArray, at: Int): Boolean {
+        if (at == body.size) return true
+        if (at < 0 || at > body.size) return false
+        if (body[at].toInt() == 0) return true
+        if (at + 4 > body.size) return false
+        return (at until at + 4).all { body[it].toInt().toChar().let { c -> c in 'A'..'Z' || c in '0'..'9' } }
+    }
+
+    /** A v2.4 frame's size. Syncsafe by the standard; old iTunes wrote
+     *  it plain, which reads the same up to 127 bytes and as a smaller
+     *  number above: every frame behind the first long one was lost,
+     *  and a picture cut short. So where the standard's reading leads
+     *  nowhere and the plain one to a frame, it is the plain one. */
+    private fun sizeV24(body: ByteArray, pos: Int): Int {
+        val safe = syncsafe(body, pos + 4)
+        val plain = body.u32(pos + 4)
+        if (plain == safe.toLong() || plain > body.size - pos - 10) return safe
+        return if (!frameMayStart(body, pos + 10 + safe) && frameMayStart(body, pos + 10 + plain.toInt())) plain.toInt() else safe
+    }
+
+    /** Where the frames start in a tag's body: behind the extended
+     *  header when there is one; null when that points nowhere. */
+    private fun framesStart(version: Int, flags: Int, sizeField: ByteArray): Int? {
+        if (flags and 0x40 == 0 || version < 3) return 0
+        if (sizeField.size < 4) return null
+        // v2.3 has a plain size not counting itself, v2.4 a syncsafe one that does.
+        val start = if (version == 3) 4 + sizeField.u32(0) else syncsafe(sizeField, 0).toLong()
+        return if (start in 0..Int.MAX_VALUE) start.toInt() else null
+    }
+
+    /** The tag of [tagSize] bytes at [offset] as it would be without its
+     *  pictures: the header and every other wanted frame, read one by
+     *  one, so that a cover of megabytes is never in memory. For v2.4
+     *  and for v2.2/2.3 without unsynchronisation. */
+    fun withoutPictures(source: ByteSource, offset: Long, tagSize: Int): ByteArray {
+        val header = source.read(offset, 10)
+        if (header.size < 10) return header
+        val version = header.u8(3)
+        val flags = header.u8(5)
+        val out = java.io.ByteArrayOutputStream()
+        // No extended header in the copy: its frames start right away.
+        out.write(header.copyOf().also { it[5] = (flags and 0x40.inv()).toByte() })
+        val end = offset + tagSize - (if (flags and 0x10 != 0) 10 else 0)
+        var pos = offset + 10 + (framesStart(version, flags, source.read(offset + 10, 4)) ?: return out.toByteArray())
+        val headerSize = if (version == 2) 6 else 10
+        var frames = 0
+        while (pos + headerSize <= end && frames++ < 4096) {
+            // The header, and the next frame's first bytes for sizeV24.
+            val frame = source.read(pos, headerSize)
+            if (frame.size < headerSize || frame[0].toInt() == 0) break
+            val id = String(frame, 0, if (version == 2) 3 else 4, Charsets.ISO_8859_1)
+            val size: Long = when (version) {
+                2 -> frame.u24(3).toLong()
+                3 -> frame.u32(4)
+                else -> {
+                    val safe = syncsafe(frame, 4).toLong()
+                    val plain = frame.u32(4)
+                    fun mayStart(at: Long): Boolean {
+                        if (at == end) return true
+                        if (at > end) return false
+                        val next = source.read(at, 4)
+                        return next.isNotEmpty() && frameMayStart(next, 0)
+                    }
+                    if (plain != safe && plain <= end - pos - 10 && !mayStart(pos + 10 + safe) && mayStart(pos + 10 + plain)) plain else safe
+                }
+            }
+            if (size < 0 || size > end - pos - headerSize) break
+            val isPicture = id == "APIC" || id == "PIC"
+            val wanted = (if (version == 2) V22[id] ?: id else id) in WANTED
+            if (wanted && !isPicture && size <= MAX_FRAME) {
+                out.write(frame)
+                out.write(source.read(pos + headerSize, size.toInt()))
+            }
+            pos += headerSize + size
+        }
+        return out.toByteArray()
+    }
+
+    /** The most a frame other than a picture may hold when read alone. */
+    private const val MAX_FRAME = 1024L * 1024
+
     /** [tag] starts with the 10-byte header and holds the whole tag (or
      *  as much of it as was read; frames past the end are dropped). */
     fun parse(tag: ByteArray): Tag {
@@ -233,12 +342,7 @@ internal object Id3v2 {
         val unsync = flags and 0x80 != 0
         var body = tag.copyOfRange(10, tag.size)
         if (unsync && version < 4) body = deunsync(body)
-        var pos = 0
-        if (flags and 0x40 != 0 && version >= 3) {
-            // Extended header: v2.3 has a plain size not counting itself, v2.4 a syncsafe one that does.
-            if (body.size < 4) return result
-            pos = if (version == 3) 4 + body.u32(0).toInt() else syncsafe(body, 0)
-        }
+        var pos = framesStart(version, flags, body) ?: return result
         val headerSize = if (version == 2) 6 else 10
         while (pos + headerSize <= body.size) {
             if (body[pos].toInt() == 0) break // padding
@@ -246,7 +350,7 @@ internal object Id3v2 {
             val size = when (version) {
                 2 -> body.u24(pos + 3)
                 3 -> body.u32(pos + 4).toInt()
-                else -> syncsafe(body, pos + 4)
+                else -> sizeV24(body, pos)
             }
             val frameFlags = if (version == 2) 0 else body.u16(pos + 8)
             pos += headerSize
@@ -290,11 +394,30 @@ internal object Id3v2 {
         return out.copyOf(n)
     }
 
-    private fun charset(encoding: Int): Charset = when (encoding) {
-        1 -> Charsets.UTF_16 // with BOM
-        2 -> Charsets.UTF_16BE
-        3 -> Charsets.UTF_8
-        else -> Charsets.ISO_8859_1
+    /** The text of [length] bytes at [from] in a frame's encoding.
+     *  UTF-16 "with BOM" comes without one from some writers, and is
+     *  little-endian then (Java's guess is big-endian, which made
+     *  "Song" four Chinese characters); an odd byte at the end is left
+     *  off; a BOM that made it into the text (UTF-8 has one now and
+     *  then) is dropped, or it stood invisibly before the title and
+     *  the track sorted and searched under it. */
+    private fun decode(data: ByteArray, from: Int, length: Int, encoding: Int): String {
+        var start = from
+        var count = length.coerceAtLeast(0)
+        val charset: Charset = when (encoding) {
+            1 -> {
+                count -= count % 2
+                when {
+                    count >= 2 && data.u8(start) == 0xfe && data.u8(start + 1) == 0xff -> { start += 2; count -= 2; Charsets.UTF_16BE }
+                    count >= 2 && data.u8(start) == 0xff && data.u8(start + 1) == 0xfe -> { start += 2; count -= 2; Charsets.UTF_16LE }
+                    else -> Charsets.UTF_16LE
+                }
+            }
+            2 -> { count -= count % 2; Charsets.UTF_16BE }
+            3 -> Charsets.UTF_8
+            else -> Charsets.ISO_8859_1
+        }
+        return String(data, start, count, charset).removePrefix("\uFEFF")
     }
 
     /** A TXXX or COMM frame: encoding, [skip] bytes (the COMM language),
@@ -310,9 +433,9 @@ internal object Id3v2 {
         } else {
             while (i < data.size && data[i].toInt() != 0) i++
         }
-        val name = String(data, from, (i - from).coerceAtLeast(0), charset(encoding)).trim()
+        val name = decode(data, from, i - from, encoding).trim()
         val valueStart = (i + if (wide) 2 else 1).coerceAtMost(data.size)
-        val value = String(data, valueStart, data.size - valueStart, charset(encoding)).trim('\u0000').trim()
+        val value = decode(data, valueStart, data.size - valueStart, encoding).trim('\u0000').trim()
         return name to value
     }
 
@@ -321,8 +444,8 @@ internal object Id3v2 {
     private fun textFrame(data: ByteArray): String? {
         if (data.size < 2) return null
         val encoding = data.u8(0)
-        val text = String(data, 1, data.size - 1, charset(encoding))
-        return text.split('\u0000').firstOrNull { it.isNotBlank() }?.trim()
+        val text = decode(data, 1, data.size - 1, encoding)
+        return text.split('\u0000').map { it.removePrefix("\uFEFF") }.firstOrNull { it.isNotBlank() }?.trim()
     }
 
     private fun picture(data: ByteArray, version: Int): Picture? {
@@ -350,6 +473,9 @@ internal object Id3v2 {
             (indexOf(data, pos, 0) ?: return null) + 1
         }
         if (pos >= data.size) return null
+        // "-->" says the data is a link to a picture, not one: no cover,
+        // and not the one that keeps a real picture behind it from being it.
+        if (mime == "-->") return null
         return Picture(type, if (mime.contains('/')) mime else "image/$mime", data.copyOfRange(pos, data.size))
     }
 

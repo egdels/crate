@@ -111,6 +111,7 @@ class PlayerModel(private val library: Library) : GstPlayer.Listener {
     fun play(album: Album, from: Track = album.tracks.first()) {
         val start = album.tracks.indexOf(from).coerceAtLeast(0)
         queue = album.tracks
+        lastError = null
         player.play(album.tracks, start, asAlbum = true)
         isPlaying = true
     }

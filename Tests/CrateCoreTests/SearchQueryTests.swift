@@ -108,4 +108,18 @@ import Testing
         #expect(result.albums.map(\.title) == ["Costa"])
         #expect(index.search(SearchQuery("artist:Songs")).albums.isEmpty)
     }
+
+    /// The artist view is by whole words: "Yes" is not "Eyes Adrift".
+    @Test func theArtistViewMatchesWholeWords() {
+        let yes = makeTrack("a", artist: "Yes")
+        let eyes = makeTrack("b", artist: "Eyes Adrift")
+        let with = makeTrack("c", artist: "Anderson & Yes!")
+        let query = SearchQuery("artist:Yes")
+        #expect(query.matches(yes))
+        #expect(!query.matches(eyes))
+        #expect(query.matches(with))
+        #expect(SearchQuery("artist:!!!").matches(makeTrack("d", artist: "!!!")))
+        let index = SearchIndex(albums: Album.group([yes, eyes, with]))
+        #expect(index.search(query).tracks.map(\.title).sorted() == ["a", "c"])
+    }
 }

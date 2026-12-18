@@ -4,6 +4,7 @@
 package de.schliweb.crate
 
 import de.schliweb.crate.core.Bookmarks
+import de.schliweb.crate.core.JsonBookmarksStore
 import de.schliweb.crate.core.BookmarksStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,7 +41,9 @@ class SharedBookmarks(private val store: BookmarksStore) {
     suspend fun load() {
         loading.withLock {
             if (loaded) return
-            val saved = withContext(Dispatchers.IO) { runCatching { store.load() }.getOrNull() }
+            val saved = withContext(Dispatchers.IO) {
+                runCatching { store.load() }.onFailure { keepUnreadable((store as? JsonBookmarksStore)?.file) }.getOrNull()
+            }
             if (saved != null) _state.value = saved
             loaded = true
         }

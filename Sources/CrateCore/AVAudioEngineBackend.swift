@@ -101,6 +101,10 @@ public final class AVAudioEngineBackend: AudioPlayer {
     /// The position at the last pause: a paused node has no player time,
     /// so its clock would read as the segment's start.
     private var pausedPosition: TimeInterval?
+    /// The position the node's clock last gave. When the output device
+    /// changes the engine stops and the clock is gone before anyone is
+    /// told; this is where playback was.
+    private var lastPosition: TimeInterval?
     /// Set when `current` has played to its end and the node has moved on
     /// to `next`; only then does loading `next`'s URL mean a hand-over
     /// rather than a skip.
@@ -135,13 +139,23 @@ public final class AVAudioEngineBackend: AudioPlayer {
     public var currentTime: TimeInterval {
         if let pausedPosition { return pausedPosition }
         guard let current else { return 0 }
-        let elapsed = nodeSeconds(rate: current.sampleRate)
+        guard let elapsed = nodeSeconds() else {
+            // No clock: not started yet, or the engine stopped under a
+            // playing node (the output device changed).
+            return playing ? lastPosition ?? current.offset : current.offset
+        }
+        let position: TimeInterval
         if current.isLooping, let loop = current.loop {
             let first = current.firstEnd - current.offset
-            if elapsed < first { return current.offset + elapsed }
-            return loop.start + (elapsed - first).truncatingRemainder(dividingBy: loop.length)
+            let length = min(loop.end, current.duration) - loop.start
+            position = elapsed < first || length <= 0
+                ? current.offset + elapsed
+                : loop.start + (elapsed - first).truncatingRemainder(dividingBy: length)
+        } else {
+            position = min(current.offset + elapsed, current.duration)
         }
-        return min(current.offset + elapsed, current.duration)
+        lastPosition = position
+        return position
     }
 
     /// The loop in effect, nil when playback runs to the end.
@@ -190,12 +204,25 @@ public final class AVAudioEngineBackend: AudioPlayer {
 
     public func preload(_ url: URL?, gain: Double) {
         announced = url.map { ($0, gain) }
-        guard let url, let current else {
+        guard let current else {
             next = nil
             return
         }
-        if next?.url == url { return }
-        next = nil
+        if let url, next?.url == url { return }
+        if next != nil {
+            // Another file is on the node behind this one already, and
+            // the node plays what it was given: forgetting it here was
+            // not enough, it played in full at the end of this file
+            // while everything showed the new one. So the node's
+            // schedule is made again from where playback is; `restart`
+            // comes back here with nothing scheduled.
+            next = nil
+            if !currentFinished {
+                restart(current.with(offset: currentTime, generation: generation, loop: current.loop))
+                return
+            }
+        }
+        guard let url else { return }
         // A loop never reaches the end of the file; the next one waits.
         if current.isLooping { return }
         // Only a file in the current connection format can follow without
@@ -216,7 +243,12 @@ public final class AVAudioEngineBackend: AudioPlayer {
     }
 
     public func setLoop(_ loop: PracticeLoop?) {
-        guard let segment = current, segment.loop != loop else { return }
+        guard let segment = current else { return }
+        // A loop reaches no further than the file does (the index may
+        // know another length than the file has): a loop behind the end
+        // scheduled nothing and playback stood still without finishing.
+        let loop = loop.flatMap { $0.clamped(to: segment.duration) }
+        guard segment.loop != loop else { return }
         let position = currentTime
         var start = position
         if let loop, position >= loop.end || position >= segment.duration { start = loop.start }
@@ -282,6 +314,7 @@ public final class AVAudioEngineBackend: AudioPlayer {
 
     private func stopNode() {
         pausedPosition = nil
+        lastPosition = nil
         generation += 1
         node.stop()
         playing = false
@@ -335,7 +368,11 @@ public final class AVAudioEngineBackend: AudioPlayer {
             ) { [weak self] _ in
                 Task { @MainActor in self?.passFinished(generation: generation) }
             }
-            schedulePass(of: segment)
+            // A second of passes ahead, one at least: each pass that
+            // ends queues one more from the main thread, and a short
+            // loop ran dry when that was busy for longer than a pass.
+            let ahead = segment.loop.map { max(1, Int((1 / $0.length).rounded(.up))) } ?? 1
+            for _ in 0..<min(ahead, 8) { schedulePass(of: segment) }
             return
         }
         node.scheduleSegment(
@@ -383,6 +420,7 @@ public final class AVAudioEngineBackend: AudioPlayer {
         self.current = next
         self.next = nil
         currentFinished = false
+        lastPosition = nil
         apply(gain: next.gain)
     }
 
@@ -391,9 +429,9 @@ public final class AVAudioEngineBackend: AudioPlayer {
     }
 
     /// Seconds the node has rendered for the current segment.
-    private func nodeSeconds(rate: Double) -> TimeInterval {
+    private func nodeSeconds() -> TimeInterval? {
         guard let nodeTime = node.lastRenderTime, let playerTime = node.playerTime(forNodeTime: nodeTime) else {
-            return 0
+            return nil
         }
         let frames = max(0, playerTime.sampleTime - framesBeforeCurrent)
         return Double(frames) / playerTime.sampleRate
@@ -407,6 +445,8 @@ public final class AVAudioEngineBackend: AudioPlayer {
         // chain as it is.
         connectedFileFormat = nil
         guard let current else { return }
+        // The clock is gone by now; `currentTime` answers with the last
+        // position it gave while `playing` still holds.
         let position = currentTime
         let wasPlaying = playing
         playing = false

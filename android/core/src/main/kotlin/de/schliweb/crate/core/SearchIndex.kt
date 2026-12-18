@@ -33,8 +33,8 @@ class SearchIndex(val albums: List<Album>) {
         if (query.isEmpty) return Result(albums, tracks)
         val artist = query.artist
         fun matches(text: String) = query.words.all { text.contains(it) }
-        val trackMatches = BooleanArray(tracks.size) { if (artist != null) trackArtists[it].contains(artist) else matches(trackTexts[it]) }
-        val albumMatches = BooleanArray(albums.size) { if (artist != null) albumArtists[it].contains(artist) else matches(albumTexts[it]) }
+        val trackMatches = BooleanArray(tracks.size) { if (artist != null) SearchQuery.holdsPhrase(trackArtists[it], artist) else matches(trackTexts[it]) }
+        val albumMatches = BooleanArray(albums.size) { if (artist != null) SearchQuery.holdsPhrase(albumArtists[it], artist) else matches(albumTexts[it]) }
         val foundAlbums = mutableListOf<Album>()
         var start = 0
         albums.forEachIndexed { i, album ->

@@ -79,6 +79,9 @@ class Library(
     var needsRescan = false
         private set
 
+    /** The version of the index as it was loaded. */
+    private var loadedVersion = LibrarySnapshot.CURRENT_VERSION
+
     /** Folders already re-read in full for [needsRescan] in this
      *  session, so a folder that was unreachable is the only one read
      *  again in full on the next rescan. */
@@ -91,6 +94,7 @@ class Library(
         folders = snapshot.folders
         tracks = snapshot.tracks.sortedBy { it.path }
         needsRescan = snapshot.version < LibrarySnapshot.CURRENT_VERSION
+        loadedVersion = snapshot.version
         reread.clear()
     }
 
@@ -211,7 +215,11 @@ class Library(
     // Internals
 
     private fun save() {
-        store.save(LibrarySnapshot(version = LibrarySnapshot.CURRENT_VERSION, folders = folders, tracks = tracks))
+        // While the full re-read is pending the index keeps the version
+        // it was read with: written as the current one by the first
+        // save, the re-read was forgotten at the next launch.
+        val version = if (needsRescan) loadedVersion else LibrarySnapshot.CURRENT_VERSION
+        store.save(LibrarySnapshot(version = version, folders = folders, tracks = tracks))
     }
 
     private suspend fun readAll(

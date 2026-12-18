@@ -101,6 +101,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.draw.clip
@@ -148,7 +151,8 @@ fun CrateScreen(model: PlayerViewModel) {
         val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             uri?.let(model::addFolder)
         }
-        var searching by remember { mutableStateOf(false) }
+        // Saved: after a rotation the field was gone and the grid still narrowed.
+        var searching by rememberSaveable { mutableStateOf(false) }
         // The search is the grid's. On a phone an album page hides the
         // grid, so a changed search text brings the grid back, whether
         // the artist's name was tapped or the text typed over the album
@@ -958,7 +962,12 @@ private fun WaveRow(model: PlayerViewModel, modifier: Modifier) {
                 dragged = null
             },
             valueRange = 0f..maxOf(duration, 1.0).toFloat(),
-            modifier = Modifier.weight(1f),
+            // Named and in minutes for a screen reader, which read a
+            // nameless slider's percent.
+            modifier = Modifier.weight(1f).semantics {
+                contentDescription = "Position"
+                stateDescription = "${timeText(shown)} of ${timeText(duration)}"
+            },
         )
         Text(timeText(model.duration), fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (skips) {

@@ -43,6 +43,8 @@ class GstPlayer(private val listener: Listener) {
     @Volatile private var index = -1
     /** The index handed to playbin on about-to-finish, not audible yet. */
     @Volatile private var pending = -1
+    /** An error took the pipeline down (the ERROR handler of the bus). */
+    @Volatile private var failed = false
 
     val isLoaded: Boolean get() = index >= 0
 
@@ -73,7 +75,15 @@ class GstPlayer(private val listener: Listener) {
             playbin.setState(State.READY)
             listener.finished()
         })
-        bus.connect(Bus.ERROR { _, _, text -> listener.failed(text) })
+        bus.connect(Bus.ERROR { _, _, text ->
+            // The pipeline is of no use after an error: taken down, and
+            // the next Play starts the track anew ([resume]). Left as it
+            // was, Play set a dead pipeline to "playing" and the button
+            // showed a pause sign over silence.
+            failed = true
+            playbin.setState(State.READY)
+            listener.failed(text)
+        })
     }
 
     /** Replaces the queue and plays [start]. [asAlbum] picks album gain,
@@ -87,7 +97,9 @@ class GstPlayer(private val listener: Listener) {
 
     fun pause() { playbin.setState(State.PAUSED) }
 
-    fun resume() { playbin.setState(State.PLAYING) }
+    fun resume() {
+        if (failed && index in queue.indices) jump(index) else playbin.setState(State.PLAYING)
+    }
 
     fun next() { if (index + 1 < queue.size) jump(index + 1) }
 
@@ -111,6 +123,7 @@ class GstPlayer(private val listener: Listener) {
     }
 
     private fun jump(to: Int) {
+        failed = false
         playbin.setState(State.READY)
         index = to
         pending = -1

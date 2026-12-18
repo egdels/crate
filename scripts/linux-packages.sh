@@ -29,6 +29,10 @@ rm -rf app/build/compose
 
 BIN=app/build/compose/binaries/main
 DIST=build/dist
+# The licence and the notices of what the package bundles go with it,
+# in every form made from this folder. Into lib: jpackage takes bin and
+# lib into the .deb and the .rpm and leaves out what lies beside them.
+cp ../LICENSE ../THIRD-PARTY-NOTICES.md "$BIN/app/Crate/lib/"
 rm -rf "$DIST"
 mkdir -p "$DIST"
 
@@ -81,7 +85,16 @@ TOOL=$(command -v appimagetool || true)
 if [ -z "$TOOL" ]; then
     TOOL=build/appimagetool
     [ -x "$TOOL" ] || {
-        curl -fsSL -o "$TOOL" "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$ARCH.AppImage"
+        # A named release and its checksum: "continuous" is whatever was
+        # built last, and the release workflow runs it.
+        case "$ARCH" in
+            x86_64) SUM=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0 ;;
+            aarch64) SUM=f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158 ;;
+            *) echo "no appimagetool known for $ARCH; install one" >&2; exit 1 ;;
+        esac
+        curl -fsSL -o "$TOOL.part" "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-$ARCH.AppImage"
+        echo "$SUM  $TOOL.part" | sha256sum -c - >/dev/null || { echo "appimagetool: wrong checksum" >&2; rm -f "$TOOL.part"; exit 1; }
+        mv "$TOOL.part" "$TOOL"
         chmod +x "$TOOL"
     }
 fi

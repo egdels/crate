@@ -13,8 +13,10 @@ import Foundation
 /// language and ranks punctuation by its collation ("-" before "("),
 /// so the two apps put some names in another order, and the Mac another
 /// one in another language. `scripts/parity.sh` compares the two.
-/// Negative, zero or positive, as a comparator's result.
-func naturalCompare(_ a: String, _ b: String) -> Int {
+/// Negative, zero or positive, as a comparator's result. Without
+/// `exact` the plain comparison is left out, and names that differ in
+/// case or accents alone are equal: one artist in two spellings.
+func naturalCompare(_ a: String, _ b: String, exact: Bool = true) -> Int {
     let x = Array(foldedForSorting(a).utf16)
     let y = Array(foldedForSorting(b).utf16)
     var i = 0
@@ -41,6 +43,7 @@ func naturalCompare(_ a: String, _ b: String) -> Int {
     }
     let left = x.count - i, right = y.count - j
     if left != right { return left < right ? -1 : 1 }
+    guard exact else { return 0 }
     // By UTF-16 code unit, as Kotlin compares strings.
     if a.utf16.elementsEqual(b.utf16) { return 0 }
     return a.utf16.lexicographicallyPrecedes(b.utf16) ? -1 : 1

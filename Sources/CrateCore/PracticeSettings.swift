@@ -48,7 +48,8 @@ public struct PracticeSettings: Codable, Equatable, Sendable {
             tempo: try container.decodeIfPresent(Double.self, forKey: .tempo) ?? 1,
             semitones: try container.decodeIfPresent(Int.self, forKey: .semitones) ?? 0,
             cents: try container.decodeIfPresent(Int.self, forKey: .cents) ?? 0,
-            loop: try container.decodeIfPresent(PracticeLoop.self, forKey: .loop),
+            // A loop that is none is no loop, not the end of the whole file.
+            loop: (try? container.decodeIfPresent(PracticeLoop.self, forKey: .loop)) ?? nil,
             loopOff: try container.decodeIfPresent(Bool.self, forKey: .loopOff) ?? false)
     }
 
@@ -109,6 +110,19 @@ public struct PracticeLoop: Codable, Equatable, Sendable {
         guard b - a >= Self.minimumLength else { return nil }
         self.start = a
         self.end = b
+    }
+
+    /// A loop read from the file obeys the rules of one made here:
+    /// decoded as it stood, an end before its start (or no number at
+    /// all) reached the player, which schedules by these two.
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        let start = try values.decode(TimeInterval.self, forKey: .start)
+        let end = try values.decode(TimeInterval.self, forKey: .end)
+        guard start.isFinite, end.isFinite, let loop = PracticeLoop(start: start, end: end) else {
+            throw DecodingError.dataCorruptedError(forKey: .end, in: values, debugDescription: "not a loop")
+        }
+        self = loop
     }
 
     public var length: TimeInterval { end - start }

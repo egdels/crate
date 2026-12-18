@@ -32,6 +32,11 @@ public struct PlayQueue: Equatable, Sendable {
     private var order: [UUID] = []
     /// Index into `order`; nil only when the queue is empty.
     private var position: Int?
+    /// The entries by id: looking each one up in `entries` made
+    /// `upcoming` grow with the square of the queue (0.2 s a call for
+    /// a library of 19,000 tracks queued, and the player bar asks at
+    /// every redraw).
+    private var byID: [UUID: Entry] = [:]
 
     public var repeatMode: RepeatMode = .off
     public private(set) var isShuffled = false
@@ -56,6 +61,12 @@ public struct PlayQueue: Equatable, Sendable {
     public var upcoming: [Entry] {
         guard let position else { return [] }
         return order[(position + 1)...].compactMap(entry)
+    }
+
+    /// How many entries `upcoming` holds, without making the list.
+    public var upcomingCount: Int {
+        guard let position else { return 0 }
+        return order.count - position - 1
     }
 
     /// Whether `advance()` would move to another entry.
@@ -83,6 +94,7 @@ public struct PlayQueue: Equatable, Sendable {
     /// shuffled, the new queue is reshuffled with that track first.
     public mutating func replace(with tracks: [Track], startingAt index: Int = 0) {
         entries = tracks.map { Entry(track: $0) }
+        byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
         order = entries.map(\.id)
         position = entries.isEmpty ? nil : min(max(index, 0), entries.count - 1)
         if isShuffled {
@@ -96,6 +108,7 @@ public struct PlayQueue: Equatable, Sendable {
     public mutating func append(_ tracks: [Track]) {
         let new = tracks.map { Entry(track: $0) }
         entries.append(contentsOf: new)
+        for entry in new { byID[entry.id] = entry }
         order.append(contentsOf: new.map(\.id))
         if position == nil, !entries.isEmpty {
             position = 0
@@ -112,6 +125,7 @@ public struct PlayQueue: Equatable, Sendable {
         let new = tracks.map { Entry(track: $0) }
         let entryIndex = entries.firstIndex { $0.id == currentID } ?? entries.count - 1
         entries.insert(contentsOf: new, at: entryIndex + 1)
+        for entry in new { byID[entry.id] = entry }
         order.insert(contentsOf: new.map(\.id), at: position + 1)
     }
 
@@ -120,6 +134,7 @@ public struct PlayQueue: Equatable, Sendable {
     public mutating func remove(_ id: UUID) {
         guard let orderIndex = order.firstIndex(of: id) else { return }
         entries.removeAll { $0.id == id }
+        byID[id] = nil
         order.remove(at: orderIndex)
         guard let position else { return }
         if order.isEmpty {
@@ -139,18 +154,32 @@ public struct PlayQueue: Equatable, Sendable {
         let currentOrderIndex = position
         entries.removeAll { shouldRemove($0.track) }
         let kept = Set(entries.map(\.id))
+        // What stays of the entries before the cursor: the next
+        // remaining one comes right after them.
+        let keptBefore = currentOrderIndex.map { index in order[..<index].filter(kept.contains).count }
+        byID = byID.filter { kept.contains($0.key) }
         order.removeAll { !kept.contains($0) }
         if order.isEmpty {
             position = nil
         } else if let currentID, let index = order.firstIndex(of: currentID) {
             position = index
-        } else if let currentOrderIndex {
-            position = min(currentOrderIndex, order.count - 1)
+        } else if let keptBefore {
+            position = min(keptBefore, order.count - 1)
         }
+    }
+
+    /// Removes everything after the current entry.
+    public mutating func removeUpcoming() {
+        guard let position, position + 1 < order.count else { return }
+        let gone = Set(order[(position + 1)...])
+        order.removeSubrange((position + 1)...)
+        entries.removeAll { gone.contains($0.id) }
+        byID = byID.filter { !gone.contains($0.key) }
     }
 
     public mutating func clear() {
         entries = []
+        byID = [:]
         order = []
         position = nil
     }
@@ -235,9 +264,7 @@ public struct PlayQueue: Equatable, Sendable {
 
     // MARK: - Helpers
 
-    private func entry(_ id: UUID) -> Entry? {
-        entries.first { $0.id == id }
-    }
+    private func entry(_ id: UUID) -> Entry? { byID[id] }
 }
 
 extension Array {

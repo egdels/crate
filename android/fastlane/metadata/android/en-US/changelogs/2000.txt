@@ -1,0 +1,5 @@
+- An album started with shuffle on plays all its tracks, not only those after the one you tapped.
+- Where playback stood is kept when you skip or pause from the notification with the app closed.
+- The scan no longer stalls on damaged M4A files or files with large covers, and reads more tags.
+- A backup or a new phone keeps favorites, history, audiobook positions and practice settings.
+- The seek slider and the practice sheet work with a screen reader.

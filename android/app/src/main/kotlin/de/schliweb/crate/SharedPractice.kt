@@ -4,6 +4,7 @@
 package de.schliweb.crate
 
 import de.schliweb.crate.core.PracticeBook
+import de.schliweb.crate.core.JsonPracticeStore
 import de.schliweb.crate.core.PracticeStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +57,7 @@ class SharedPractice(private val store: PracticeStore) {
                     store.load()
                 } catch (e: Exception) {
                     _errors.tryEmit("Could not read the practice settings: ${e.message}")
+                    keepUnreadable((store as? JsonPracticeStore)?.file)
                     null
                 }
             }

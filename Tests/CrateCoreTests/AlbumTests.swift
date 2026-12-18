@@ -395,4 +395,30 @@ import Testing
         // Punctuation by its code, not by a collation: "(" before "-".
         #expect(naturalCompare("Name (one)", "Name - two") < 0)
     }
+
+    /// Albums named by signs alone are albums, each its own: with an
+    /// empty key they counted as untagged and went into one.
+    @Test func albumsNamedBySignsAloneStayApart() {
+        let tracks = [
+            makeTrack("a", artist: "Ed", album: "+", track: 1),
+            makeTrack("b", artist: "Ed", album: "÷", track: 1),
+            makeTrack("c", artist: "Ed", album: "+", track: 2),
+        ]
+        let albums = Album.group(tracks)
+        #expect(albums.map(\.title).sorted() == ["+", "÷"])
+        #expect(albums.first { $0.title == "+" }?.tracks.count == 2)
+        #expect(Album.looseKey("  ") == "")
+    }
+
+    /// One artist in two spellings is one row of years, not two.
+    @Test func anArtistInTwoSpellingsIsOneRun() {
+        let tracks = [
+            makeTrack("a", artist: "Beyoncé", album: "Late", track: 1, year: 2016, folder: "/music/a"),
+            makeTrack("b", artist: "Beyonce", album: "Early", track: 1, year: 2003, folder: "/music/b"),
+            makeTrack("c", artist: "Beyoncé", album: "First", track: 1, year: 1999, folder: "/music/c"),
+        ]
+        #expect(Album.group(tracks).map(\.title) == ["First", "Early", "Late"])
+        #expect(naturalCompare("Beyoncé", "beyonce", exact: false) == 0)
+        #expect(naturalCompare("Beyoncé", "beyonce") != 0)
+    }
 }

@@ -350,6 +350,9 @@ class JsonLoudnessStore(val file: File) : LoudnessStore {
         return Loudness(json.decodeFromString(FileContents.serializer(), file.readText()).entries)
     }
 
+    /** One save at a time: the analysis and a removed folder both save,
+     *  and two writers of the one temporary file left half of each. */
+    @Synchronized
     override fun save(loudness: Loudness) {
         file.parentFile?.mkdirs()
         val temp = File(file.path + ".tmp")

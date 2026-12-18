@@ -84,8 +84,8 @@ struct PlayerBar: View {
             Button { model.showsUpNext.toggle() } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "list.bullet")
-                    if !model.upcoming.isEmpty {
-                        Text("\(model.upcoming.count)").font(.caption.monospacedDigit())
+                    if model.upcomingCount > 0 {
+                        Text("\(model.upcomingCount)").font(.caption.monospacedDigit())
                     }
                 }
                 .foregroundStyle(model.showsUpNext ? Color.accentColor : Color.secondary)
@@ -123,12 +123,12 @@ struct UpNextView: View {
                 Text(summary).font(.caption).foregroundStyle(.secondary)
                 Button("Clear") { model.clearUpNext() }
                     .controlSize(.small)
-                    .disabled(model.upcoming.isEmpty)
+                    .disabled(model.upcomingCount == 0)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             Divider()
-            if model.upcoming.isEmpty {
+            if model.upcomingCount == 0 {
                 Text(model.queue.repeatMode == .off ? "Nothing after this track." : "Repeats from the start.")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

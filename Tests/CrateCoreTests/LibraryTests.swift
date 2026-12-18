@@ -300,6 +300,11 @@ import Testing
         await reader.resetReads()
         await #expect(throws: (any Error).self) { try await reloaded.rescan() }
         #expect(await reloaded.needsRescan, "the unreachable folder still needs its re-read")
+        // And at the next launch too: the save of that rescan must not
+        // have written the index as up to date.
+        let nextLaunch = makeLibrary(dir, reader: reader)
+        try await nextLaunch.load()
+        #expect(await nextLaunch.needsRescan, "the re-read is still pending after a restart")
         #expect(await reader.reads.map { URL(fileURLWithPath: $0).lastPathComponent } == ["b.mp3"])
 
         await reader.resetReads()

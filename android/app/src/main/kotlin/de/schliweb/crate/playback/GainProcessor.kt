@@ -132,7 +132,9 @@ class GainProcessor : BaseAudioProcessor() {
     /** The samples of [scratch] from [from] up to [until] as 16-bit output. */
     private fun write(from: Int, until: Int) {
         val out = replaceOutputBuffer((until - from) * 2)
-        for (i in from until until) out.putShort(scratch[i].toInt().coerceIn(-32768, 32767).toShort())
+        // Rounded: cut off, every sample moved towards zero by up to
+        // one step, which is distortion at the level of the last bit.
+        for (i in from until until) out.putShort(Math.round(scratch[i]).coerceIn(-32768, 32767).toShort())
         out.flip()
     }
 

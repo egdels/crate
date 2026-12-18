@@ -61,7 +61,9 @@ class LocalFileSource(private val extensions: Set<String> = DEFAULT_EXTENSIONS) 
         val files = mutableListOf<ScannedFile>()
         val unreadable = mutableListOf<String>()
         root.walkTopDown()
-            .onEnter { !it.name.startsWith(".") || it == root }
+            // A link to a folder is not followed, as on the Mac: one that
+            // points up its own path would be walked for ever.
+            .onEnter { it == root || (!it.name.startsWith(".") && !java.nio.file.Files.isSymbolicLink(it.toPath())) }
             .onFail { dir, _ -> unreadable.add(dir.path) }
             .forEach { file ->
                 if (file.isFile && isAudioFileName(file.name, extensions)) {

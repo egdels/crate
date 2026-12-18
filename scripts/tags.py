@@ -9,7 +9,7 @@ locally and from MusicBrainz, with a journal to undo it.
     scripts/tags.py <folder>...             # write, journal in ~/.cache/crate-tags
     scripts/tags.py --local <folder>...     # only the local repairs, no MusicBrainz or iTunes
     scripts/tags.py --no-itunes <folder>... # MusicBrainz only
-    scripts/tags.py --undo <journal.json>   # put every old value back
+    scripts/tags.py --undo <journal>        # put every old value back
 
 `crate-scan --json` reads the folder the way the app does (tags, album
 grouping). Two kinds of repair follow, each only where a value is
@@ -115,7 +115,9 @@ def artist_key(name):
 
 def artist_spellings(albums):
     """{spelling: preferred spelling} for artists written several ways:
-    a properly cased one before ALL CAPS or all lower case, then one
+    a properly cased one before ALL CAPS or all lower case (capitals
+    in words of up to four letters are a name's own: "ABBA", "AC/DC"),
+    then one
     without capitalised small words inside ("Smith & the Band", not
     "Smith and The Band"), then the most common, then the one
     with "The"."""
@@ -126,10 +128,13 @@ def artist_spellings(albums):
                 if value(track, field): counts[value(track, field)] += 1
     groups = collections.defaultdict(list)
     for name in counts: groups[artist_key(name)].append(name)
+    # Names of signs alone ("!!!", "???") have no key and are not one artist.
+    groups.pop('', None)
     preferred = {}
     for names in groups.values():
         if len(names) < 2: continue
-        cased = lambda n: not (n.isupper() or n.islower())
+        acronym = lambda n: n.isupper() and all(len(w) <= 4 for w in re.findall(r'\w+', n))
+        cased = lambda n: acronym(n) or not (n.isupper() or n.islower())
         small = lambda n: not re.search(r'\s(And|The|Of|A|An|In|On|To)\s', n)
         best = max(names, key=lambda n: (cased(n), small(n), counts[n], n.lower().startswith('the ')))
         for n in names:
@@ -343,34 +348,45 @@ def as_tag(field, v):
     return str(v)
 
 def write(changes, journal_path):
-    journal = []
+    """The journal is one JSON object a line, and a file's line is on
+    the disk before the file is touched: whatever stops the run, every
+    file written can be put back. (It was written after the file and
+    kept in memory for up to fifty files.)"""
     written = 0
-    for path, fields in changes.items():
-        try:
-            audio = open_tags(path)
-            if audio is None:
-                print(f'skipped (format left alone): {path}')
-                continue
-            before = {f: (list(audio[f]) if f in audio else None) for f in fields}
-            for field, (old, new, reason) in fields.items():
-                audio[field] = [as_tag(field, new)]
-            save(audio)
-            journal.append({'file': path, 'before': before, 'after': {f: [as_tag(f, n)] for f, (_, n, _) in fields.items()}})
-            written += 1
-        except Exception as e:   # one damaged file must not stop the run
-            print(f'could not write {path}: {e}')
-            continue
-        if written % 50 == 0: dump(journal, journal_path)
-    dump(journal, journal_path)
+    with open(journal_path, 'a', encoding='utf-8') as journal:
+        for path, fields in changes.items():
+            try:
+                audio = open_tags(path)
+                if audio is None:
+                    print(f'skipped (format left alone): {path}')
+                    continue
+                before = {f: (list(audio[f]) if f in audio else None) for f in fields}
+                entry = {'file': path, 'before': before, 'after': {f: [as_tag(f, n)] for f, (_, n, _) in fields.items()}}
+                journal.write(json.dumps(entry, ensure_ascii=False) + '\n')
+                journal.flush()
+                os.fsync(journal.fileno())
+                for field, (old, new, reason) in fields.items():
+                    audio[field] = [as_tag(field, new)]
+                save(audio)
+                written += 1
+            except Exception as e:   # one damaged file must not stop the run
+                print(f'could not write {path}: {e}')
     return written
 
-def dump(journal, path):
-    part = path.with_suffix('.part')
-    json.dump(journal, open(part, 'w'), ensure_ascii=False, indent=1)
-    part.replace(path)
+def read_journal(path):
+    """A journal's entries: a line each, or the one list older runs wrote."""
+    text = open(path, encoding='utf-8').read()
+    if text.lstrip().startswith('['): return json.loads(text)
+    entries = []
+    for line in text.splitlines():
+        try:
+            if line.strip(): entries.append(json.loads(line))
+        except ValueError:
+            pass   # a line cut short: its file was not touched yet
+    return entries
 
 def undo(journal_path):
-    journal = json.load(open(journal_path))
+    journal = read_journal(journal_path)
     restored = 0
     for entry in reversed(journal):
         try:
@@ -439,7 +455,7 @@ def main():
         if dry: print('(dry run, nothing written)')
         return
     STATE.mkdir(parents=True, exist_ok=True)
-    journal = STATE / time.strftime('journal-%Y%m%d-%H%M%S.json')
+    journal = STATE / time.strftime('journal-%Y%m%d-%H%M%S.jsonl')
     written = write(changes, journal)
     print(f'wrote {written} files; to undo: scripts/tags.py --undo {journal}')
 

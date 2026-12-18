@@ -17,56 +17,70 @@ final class NowPlaying {
     private let commands = MPRemoteCommandCenter.shared()
 
     init(model: PlayerModel) {
-        commands.playCommand.addTarget { [weak model] _ in
-            guard let model, model.current != nil else { return .noActionableNowPlayingItem }
+        commands.playCommand.addTarget(handler: Self.handler(model) { model, _ in
             if !model.isPlaying { model.togglePlayPause() }
-            return .success
-        }
-        commands.pauseCommand.addTarget { [weak model] _ in
-            guard let model, model.current != nil else { return .noActionableNowPlayingItem }
+            return true
+        })
+        commands.pauseCommand.addTarget(handler: Self.handler(model) { model, _ in
             if model.isPlaying { model.togglePlayPause() }
-            return .success
-        }
-        commands.togglePlayPauseCommand.addTarget { [weak model] _ in
-            guard let model, model.current != nil else { return .noActionableNowPlayingItem }
+            return true
+        })
+        commands.togglePlayPauseCommand.addTarget(handler: Self.handler(model) { model, _ in
             model.togglePlayPause()
-            return .success
-        }
-        commands.nextTrackCommand.addTarget { [weak model] _ in
-            guard let model, model.current != nil else { return .noActionableNowPlayingItem }
+            return true
+        })
+        commands.nextTrackCommand.addTarget(handler: Self.handler(model) { model, _ in
             model.next()
-            return .success
-        }
-        commands.previousTrackCommand.addTarget { [weak model] _ in
-            guard let model, model.current != nil else { return .noActionableNowPlayingItem }
+            return true
+        })
+        commands.previousTrackCommand.addTarget(handler: Self.handler(model) { model, _ in
             model.previous()
-            return .success
-        }
-        commands.changePlaybackPositionCommand.addTarget { [weak model] event in
-            guard let model, model.current != nil,
-                  let event = event as? MPChangePlaybackPositionCommandEvent else { return .noActionableNowPlayingItem }
+            return true
+        })
+        commands.changePlaybackPositionCommand.addTarget(handler: Self.handler(model) { model, event in
+            guard let event = event as? MPChangePlaybackPositionCommandEvent else { return false }
             model.seek(to: event.positionTime)
-            return .success
-        }
+            return true
+        })
         // The jumps, for audiobooks and long tracks only (`update`
         // switches them): where they are on, the system shows them
         // instead of previous and next.
         commands.skipBackwardCommand.preferredIntervals = [NSNumber(value: Skip.back)]
         commands.skipForwardCommand.preferredIntervals = [NSNumber(value: Skip.forward)]
-        commands.skipBackwardCommand.addTarget { [weak model] event in
-            guard let model, model.current != nil,
-                  let event = event as? MPSkipIntervalCommandEvent else { return .noActionableNowPlayingItem }
+        commands.skipBackwardCommand.addTarget(handler: Self.handler(model) { model, event in
+            guard let event = event as? MPSkipIntervalCommandEvent else { return false }
             model.skip(by: -event.interval)
-            return .success
-        }
-        commands.skipForwardCommand.addTarget { [weak model] event in
-            guard let model, model.current != nil,
-                  let event = event as? MPSkipIntervalCommandEvent else { return .noActionableNowPlayingItem }
+            return true
+        })
+        commands.skipForwardCommand.addTarget(handler: Self.handler(model) { model, event in
+            guard let event = event as? MPSkipIntervalCommandEvent else { return false }
             model.skip(by: event.interval)
-            return .success
-        }
+            return true
+        })
         for command in [commands.seekForwardCommand, commands.seekBackwardCommand, commands.stopCommand] {
             command.isEnabled = false
+        }
+    }
+
+    /// A remote command's handler. MediaPlayer does not say which
+    /// thread it calls these on, so the closure is `@Sendable` (a plain
+    /// one inherits the main actor, and the isolation check the release
+    /// compiler puts in front of it traps off the main thread, as the
+    /// cover's handler did) and goes to the main thread by itself.
+    /// `action` says whether it could act; false, or no track, is
+    /// "no actionable item".
+    private nonisolated static func handler(
+        _ model: PlayerModel, _ action: @escaping @MainActor @Sendable (PlayerModel, MPRemoteCommandEvent) -> Bool
+    ) -> @Sendable (MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus {
+        { [weak model] event in
+            // The event is only read, on the main thread, while this call waits.
+            nonisolated(unsafe) let event = event
+            let run: @MainActor @Sendable () -> MPRemoteCommandHandlerStatus = {
+                guard let model, model.current != nil, action(model, event) else { return .noActionableNowPlayingItem }
+                return .success
+            }
+            if Thread.isMainThread { return MainActor.assumeIsolated(run) }
+            return DispatchQueue.main.sync { MainActor.assumeIsolated(run) }
         }
     }
 

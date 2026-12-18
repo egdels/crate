@@ -63,7 +63,8 @@ class GainProcessorTest {
     fun gainScalesAndWhatPassesFullScaleIsHeldAtIt() {
         val processor = configured()
         processor.factor = 0.5f
-        assertEquals(listOf(500, -500, 16383, -16384), processor.process(samples(1000, -1000, 32767, -32768)))
+        // 16383.5 is rounded, not cut off.
+        assertEquals(listOf(500, -500, 16384, -16384), processor.process(samples(1000, -1000, 32767, -32768)))
         processor.factor = 2f
         // The frame with 20000 needs the gain 32768/40000; the frame
         // before it is already turned down, a little less.
@@ -81,7 +82,7 @@ class GainProcessorTest {
         assertEquals(input.size, out.size)
         assertTrue(out.all { it in -32768..32767 })
         // before the peak comes into sight the sample is the scaled one
-        assertEquals((12000 * 1.3f).toInt(), out[2 * 300])
+        assertEquals(Math.round(12000 * 1.3f), out[2 * 300])
         // just before it the sound is turned down, and the peak is held
         assertTrue(out[2 * 3990] < (12000 * 1.3f).toInt())
         assertEquals(32767, out[2 * 4000])

@@ -49,6 +49,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -83,6 +87,9 @@ fun WaveformBar(model: PlayerViewModel, modifier: Modifier = Modifier) {
 
     Canvas(
         modifier
+            // For a screen reader: what this is, and where the same can
+            // be done with controls it can reach.
+            .semantics { contentDescription = "Outline of the track. Seek with the position slider, set a loop with A and B." }
             .pointerInput(Unit) { detectTapGestures { model.seek(time(it.x, size.width)) } }
             .pointerInput(Unit) {
                 var start = 0f
@@ -174,7 +181,19 @@ fun RepeatsBar(model: PlayerViewModel, modifier: Modifier = Modifier) {
     val duration by rememberUpdatedState(model.duration.coerceAtLeast(0.001))
     val families by rememberUpdatedState(model.repeats)
     Canvas(
-        modifier.pointerInput(Unit) {
+        modifier.semantics {
+            // Drawn blocks are nothing to a screen reader: each place is
+            // an action of the bar instead.
+            contentDescription = "Passages that come again: ${families.sumOf { it.places.size }}"
+            customActions = families.flatMapIndexed { row, family ->
+                family.places.mapIndexed { place, range ->
+                    CustomAccessibilityAction("Loop ${timeText(range.start)} to ${timeText(range.endInclusive)}, passage ${row + 1}") {
+                        model.loopRepeat(row, place)
+                        true
+                    }
+                }
+            }
+        }.pointerInput(Unit) {
             detectTapGestures { tap ->
                 val row = (tap.y / REPEAT_ROW.toPx()).toInt()
                 val time = (tap.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f) * duration

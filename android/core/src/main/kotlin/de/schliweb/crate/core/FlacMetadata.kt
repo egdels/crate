@@ -77,10 +77,21 @@ class FlacMetadata private constructor() {
     companion object {
         /** Reads the blocks and closes the stream. Throws [NotFlac] when
          *  the marker is missing. */
-        fun read(stream: InputStream): FlacMetadata = DataInputStream(stream.buffered()).use { input ->
+        fun read(stream: InputStream, pictures: Boolean = true): FlacMetadata = DataInputStream(stream.buffered()).use { input ->
             val marker = ByteArray(4)
             try {
                 input.readFully(marker)
+                // An ID3v2 tag some taggers put in front: the FLAC stream
+                // starts behind it (ten bytes of header, a syncsafe size,
+                // ten more with a footer).
+                if (marker[0] == 'I'.code.toByte() && marker[1] == 'D'.code.toByte() && marker[2] == '3'.code.toByte()) {
+                    val rest = ByteArray(6)
+                    input.readFully(rest)
+                    val size = (rest[2].toInt() and 0x7f shl 21) or (rest[3].toInt() and 0x7f shl 14) or
+                        (rest[4].toInt() and 0x7f shl 7) or (rest[5].toInt() and 0x7f)
+                    input.skipFully(size + if (rest[1].toInt() and 0x10 != 0) 10 else 0)
+                    input.readFully(marker)
+                }
             } catch (e: EOFException) {
                 throw NotFlac()
             }
@@ -97,7 +108,7 @@ class FlacMetadata private constructor() {
                 last = header[0].toInt() and 0x80 != 0
                 val type = header[0].toInt() and 0x7f
                 val length = (header[1].toInt() and 0xff shl 16) or (header[2].toInt() and 0xff shl 8) or (header[3].toInt() and 0xff)
-                when (type) {
+                when (if (type == 6 && !pictures) -1 else type) {
                     0, 4, 6 -> {
                         val block = ByteArray(length)
                         try {

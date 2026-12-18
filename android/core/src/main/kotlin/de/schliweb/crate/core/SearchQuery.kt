@@ -34,14 +34,14 @@ class SearchQuery(text: String) {
     val isEmpty: Boolean get() = words.isEmpty() && artist == null
 
     fun matches(track: Track): Boolean {
-        artist?.let { phrase -> return artistFields(track).any { it.foldedForSearch().contains(phrase) } }
+        artist?.let { phrase -> return artistFields(track).any { holdsPhrase(it.foldedForSearch(), phrase) } }
         if (isEmpty) return true
         val fields = fields(track).map { it.foldedForSearch() }
         return words.all { word -> fields.any { it.contains(word) } }
     }
 
     fun matches(album: Album): Boolean {
-        artist?.let { phrase -> return album.artist.foldedForSearch().contains(phrase) || album.tracks.any(::matches) }
+        artist?.let { phrase -> return holdsPhrase(album.artist.foldedForSearch(), phrase) || album.tracks.any(::matches) }
         if (isEmpty) return true
         val fields = fields(album).map { it.foldedForSearch() }
         if (words.all { word -> fields.any { it.contains(word) } }) return true
@@ -54,6 +54,24 @@ class SearchQuery(text: String) {
 
         /** The text that shows the albums of one artist. */
         fun textForArtist(artist: String): String = ARTIST_PREFIX + artist
+
+        /** Whether the folded [text] holds the folded [phrase] as whole
+         *  words: the artist view of "Yes" is not that of "Eyes Adrift"
+         *  too, nor "Air" that of "Fairport Convention". Where the
+         *  phrase itself begins or ends with a sign, that end is free. */
+        fun holdsPhrase(text: String, phrase: String): Boolean {
+            if (phrase.isEmpty()) return false
+            var from = 0
+            while (true) {
+                val at = text.indexOf(phrase, from)
+                if (at < 0) return false
+                val end = at + phrase.length
+                val freeBefore = !phrase.first().isLetterOrDigit() || at == 0 || !text[at - 1].isLetterOrDigit()
+                val freeAfter = !phrase.last().isLetterOrDigit() || end == text.length || !text[end].isLetterOrDigit()
+                if (freeBefore && freeAfter) return true
+                from = at + 1
+            }
+        }
 
         fun artistFields(track: Track): List<String> = listOfNotNull(track.artist, track.albumArtist)
 

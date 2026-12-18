@@ -136,6 +136,11 @@ class LibraryTest {
         reader.reads.clear()
         assertEquals(Library.RescanSummary(updated = 1, unreachableFolders = listOf(folder.name)), reopened.rescan())
         assertTrue(reopened.needsRescan, "the unreachable folder still needs its re-read")
+        // And at the next launch too: the save of that rescan must not
+        // have written the index as up to date.
+        val nextLaunch = Library(JsonLibraryStore(storeFile), reader, LocalFileSource(), concurrency = 2)
+        nextLaunch.load()
+        assertTrue(nextLaunch.needsRescan, "the re-read is still pending after a restart")
         assertEquals(listOf(File(other, "b.mp3").path), reader.reads)
 
         reader.reads.clear()

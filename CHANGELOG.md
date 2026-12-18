@@ -7,6 +7,96 @@ version's section from this file as the GitHub release notes.
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-18
+
+A release of repairs: the whole code was reviewed, the older parts for
+the first time, and what the review found is mended here.
+
+### Changed
+
+- The artist view (a click on an album's artist, or "artist:Name" in
+  the search) goes by whole words: "Yes" no longer shows "Eyes Adrift"
+  too.
+- One artist written with and without accents or in another case is
+  one row of albums in the grid, by year, not two.
+- Mac: the volume is kept from one launch to the next.
+- Mac: folders the system takes for packages by their names (ending in
+  ".band", ".theater", ".download" and the like) are scanned like any
+  other; their music was missing. Applications are still left out.
+- Android: a backup or a move to a new phone takes the favorites, the
+  history, the audiobook positions, the practice settings and the
+  measured loudness along, but no longer the library index and the
+  queue, which named files the new phone had no access to.
+- Android: the seek slider, the outline and the repeated passages in
+  the practice sheet have names and actions for a screen reader.
+- Android: the media session takes commands that change the queue only
+  from Crate itself, the system and trusted controllers.
+- Linux: the packages carry the licence and the notices of what they
+  bundle.
+- The privacy policy covers the Linux prototype and says what a device
+  backup on Android holds and what it leaves out.
+- The releases are published once every file is attached, not before.
+
+### Fixed
+
+- Mac: after Play Next, a change of shuffle or repeat or a removed
+  track late in a song, the track announced before could still play
+  while the window showed another.
+- Mac: a change of the sound output while playing (headphones plugged
+  in) went on from the last seek or the track's start, not from where
+  the music was.
+- Mac: a file that could not be opened lost its audiobook position; a
+  quit right after the launch, or a queue whose first file was gone,
+  wiped the saved queue.
+- Mac: opening a file from the Finder waited for the whole library to
+  be read again after an update that reads new tags.
+- Mac: with the search field active, ⌘←, ⌘→, ⌘↑, ⌘↓ and ⌘⌫ changed
+  the track, the tempo or the loop instead of moving in the text.
+- Mac: the media keys could end the app in builds of some compilers.
+- Mac: one sample that is no number in a float file kept every later
+  loudness measurement from being saved; such samples count as silence.
+- Mac: a 5.1 file's loudness is counted by the file's own channel
+  order (the bass channel was counted, a surround channel was not).
+- Mac: a click on the Dock icon brings the window back when only the
+  help window is open.
+- Android: an album started with shuffle on played only the tracks
+  that came after the tapped one in the shuffled order.
+- Android: where playback stood is saved by the playback service, so a
+  change made from the notification or a headset with the app swiped
+  away is not lost.
+- Android: a damaged M4A could keep the scan busy until memory ran
+  out; covers are no longer read during the scan, which could run out
+  of memory on files with large pictures.
+- Android and Linux: a FLAC file with an ID3 tag in front is read
+  (on the Mac its Vorbis comments are, instead of the ID3 tag); tags
+  behind a long frame in ID3v2.4 files written by old iTunes, a second
+  ID3 tag, M4A files with their tags outside `udta` or in QuickTime's
+  form, UTF-16 text without a byte order mark and a linked picture in
+  front of a real cover are read as they should be.
+- Android: a favorites, history, bookmarks or practice file that could
+  not be read is kept as a copy instead of being overwritten by the
+  next change.
+- Android: Clear in Up Next and Remove Folder took seconds with a long
+  queue; removing a folder did not start measuring what was left.
+- Android: the search stayed open but empty after the screen turned.
+- Android: the gain stage rounds its output instead of cutting it off.
+- An update that reads new tags was forgotten when the first rescan
+  after it did not reach every folder.
+- Albums named by signs alone ("+", "÷") in one folder were one album,
+  or part of an untagged one.
+- Lyrics files with old Mac line ends or in UTF-16 are read.
+- A FLAC comment that is not UTF-8 no longer hides the tags after it
+  (Mac).
+- Linux: Play after an error starts the track again instead of showing
+  a pause sign over silence; the start no longer waits for a
+  `gsettings` that does not answer.
+- `scripts/sync.py` could overwrite a newer file in the target when
+  the two copies spelled a name in different cases; `scripts/tags.py`
+  writes its journal before each file, not after fifty, and no longer
+  takes "ABBA" for a misspelling of "Abba"; `scripts/lyrics.py` keeps
+  a lyrics file it replaces as `.old`; `scripts/covers.py` no longer
+  reports "not found" while a database is down.
+
 ## [0.19.1] - 2026-12-02
 
 ### Changed

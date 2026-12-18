@@ -26,9 +26,12 @@ public struct LibraryScanner: Sendable {
     /// is in it, and chapter-per-file MP3 audiobooks were never excluded
     /// either. Ogg Vorbis and Opus only where the system reads them:
     /// elsewhere listing them would only produce tracks that fail on play.
-    public static let defaultExtensions: Set<String> = Set([
-        "mp3", "m4a", "m4b", "aac", "flac", "wav", "aiff", "aif", "aifc", "caf",
-    ]).union(systemReadsOgg ? oggExtensions : [])
+    public static let defaultExtensions = extensions(oggToo: systemReadsOgg)
+
+    /// The extensions scanned, with or without the Ogg ones.
+    public static func extensions(oggToo: Bool) -> Set<String> {
+        Set(["mp3", "m4a", "m4b", "aac", "flac", "wav", "aiff", "aif", "aifc", "caf"]).union(oggToo ? oggExtensions : [])
+    }
 
     public static let oggExtensions: Set<String> = ["ogg", "oga", "opus"]
 
@@ -75,7 +78,11 @@ public struct LibraryScanner: Sendable {
         guard let enumerator = FileManager.default.enumerator(
             at: folder,
             includingPropertiesForKeys: Array(keys),
-            options: [.skipsHiddenFiles, .skipsPackageDescendants],
+            // Packages are walked like any folder: a folder is one by the
+            // end of its name alone (".band", ".theater", ".download"
+            // and many more), and the music of an artist so named was
+            // not in the library. Only an application is left out, below.
+            options: [.skipsHiddenFiles],
             errorHandler: { url, _ in
                 failures.urls.append(url.standardizedFileURL)
                 return true  // go on with the rest
@@ -86,6 +93,11 @@ public struct LibraryScanner: Sendable {
 
         var files: [ScannedFile] = []
         for case let url as URL in enumerator {
+            if url.pathExtension.lowercased() == "app" {
+                // An application's own sounds are not the user's music.
+                enumerator.skipDescendants()
+                continue
+            }
             guard extensions.contains(url.pathExtension.lowercased()) else { continue }
             let values = try url.resourceValues(forKeys: keys)
             guard values.isRegularFile == true else { continue }

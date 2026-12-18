@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Christian Kierdorf
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import AVFoundation
 import Foundation
 import Testing
 @testable import CrateCore
@@ -138,17 +139,93 @@ import Testing
         #expect(finished == 1, "only the second file finishes; the first was stopped")
     }
 
-    @Test func stopDropsStaleCompletions() async throws {
+    /// A seek stops the node, and the node then reports the stopped
+    /// segment as done: that is no end of the file. (The same check
+    /// after `stop()` could not fail: nothing is loaded then.)
+    @Test func seekDropsTheStoppedSegmentsCompletion() async throws {
         let dir = try TemporaryDirectory()
         let player = AVAudioEngineBackend()
+        player.volume = 0
         var finished = 0
         player.onFinished = { finished += 1 }
-        try player.load(try dir.wav("a.wav", seconds: 0.3))
+        try player.load(try dir.wav("a.wav", seconds: 1.5))
         player.play()
-        player.stop()
-        try await Task.sleep(nanoseconds: 500000000)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        player.seek(to: 0)
+        try await Task.sleep(nanoseconds: 400_000_000)
         #expect(finished == 0)
-        #expect(player.duration == 0)
+        #expect(player.isPlaying)
+        player.stop()
+    }
+
+    /// The file announced as next is on the node already. Another one
+    /// announced in its place (Play Next, shuffle, an entry removed)
+    /// has to take it off: it played in full while the new one was shown.
+    @Test func aReplacedPreloadDoesNotPlay() async throws {
+        let dir = try TemporaryDirectory()
+        let player = AVAudioEngineBackend()
+        player.volume = 0
+        var finishes: [Date] = []
+        player.onFinished = { finishes.append(Date()) }
+        try player.load(try dir.wav("a.wav", seconds: 0.5))
+        player.preload(try dir.wav("b.wav", seconds: 2))
+        let c = try dir.wav("c.wav", seconds: 0.5)
+        player.play()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        player.preload(c)
+        #expect(player.isPlaying)
+        #expect(player.currentTime > 0.02 && player.currentTime < 0.5, "playback goes on where it was")
+        for _ in 0..<100 where finishes.isEmpty { try await Task.sleep(nanoseconds: 20_000_000) }
+        try player.load(c)
+        let handOver = Date()
+        for _ in 0..<60 where finishes.count < 2 { try await Task.sleep(nanoseconds: 50_000_000) }
+        player.stop()
+        #expect(finishes.count == 2)
+        // C is half a second; with B before it, it ended 2.5 s on.
+        #expect((finishes.last ?? .distantFuture).timeIntervalSince(handOver) < 1.2)
+    }
+
+    /// When the output device changes the engine stops, and the node's
+    /// clock is gone by the time the backend hears of it: playback went
+    /// on from the last seek, mostly the start of the file.
+    @Test func anOutputChangeGoesOnWherePlaybackWas() async throws {
+        let dir = try TemporaryDirectory()
+        let player = AVAudioEngineBackend()
+        player.volume = 0
+        try player.load(try dir.wav("a.wav", seconds: 4))
+        player.seek(to: 1)
+        player.play()
+        try await Task.sleep(nanoseconds: 600_000_000)
+        let before = player.currentTime
+        #expect(before > 1.1)
+        let engine = try #require(Mirror(reflecting: player).children.first { $0.label == "engine" }?.value as? AVAudioEngine)
+        engine.stop()
+        #expect(player.currentTime == before, "no clock: the last position it gave")
+        NotificationCenter.default.post(name: .AVAudioEngineConfigurationChange, object: engine)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(player.isPlaying)
+        #expect(player.currentTime >= before && player.currentTime < before + 0.6)
+        player.stop()
+    }
+
+    /// The index may know a file longer than it is. A loop behind the
+    /// file's end scheduled nothing: silence, and no end either.
+    @Test func aLoopReachesNoFurtherThanTheFile() async throws {
+        let dir = try TemporaryDirectory()
+        let player = AVAudioEngineBackend()
+        player.volume = 0
+        var finished = 0
+        player.onFinished = { finished += 1 }
+        try player.load(try dir.wav("a.wav", seconds: 1))
+        player.setLoop(PracticeLoop(start: 0.5, end: 3))
+        #expect(player.loop == PracticeLoop(start: 0.5, end: 1))
+        player.setLoop(PracticeLoop(start: 2, end: 3))
+        #expect(player.loop == nil)
+        player.seek(to: 0.6)
+        player.play()
+        try await Task.sleep(nanoseconds: 800_000_000)
+        #expect(finished == 1)
+        player.stop()
     }
 }
 

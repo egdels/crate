@@ -53,7 +53,7 @@ public struct Lyrics: Equatable, Sendable {
         var plain: [Line] = []
         var offset: TimeInterval = 0
         var sawStamp = false
-        for rawLine in text.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" }) {
+        for rawLine in text.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }) {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
             var rest = Substring(line)
             var stamps: [TimeInterval] = []
@@ -183,9 +183,16 @@ public struct FileLyricsSource: LyricsSource {
     }
 
     /// UTF-8, or Windows-1252 when the bytes are not valid UTF-8 (older
-    /// German .txt lyrics, whose umlauts became replacement characters).
+    /// German .txt lyrics, whose umlauts became replacement characters),
+    /// or UTF-16 when they start with its byte order mark (Windows'
+    /// "Unicode" text, which read as Windows-1252 was a zero byte
+    /// between all letters).
     static func decode(_ data: Data) -> String {
-        String(data: data, encoding: .utf8) ?? String(data: data, encoding: .windowsCP1252)
+        let mark = [UInt8](data.prefix(2))
+        if mark == [0xff, 0xfe] || mark == [0xfe, 0xff], let text = String(data: data, encoding: .utf16) {
+            return text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
+        }
+        return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .windowsCP1252)
             ?? String(decoding: data, as: UTF8.self)
     }
 

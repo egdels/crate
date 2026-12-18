@@ -42,7 +42,19 @@ public struct FLACMetadata: Sendable {
     public static func read(_ url: URL, pictures: Bool = true) throws -> FLACMetadata {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
-        guard try handle.read(upToCount: 4) == Data("fLaC".utf8) else { throw NotFLAC() }
+        var marker = try handle.read(upToCount: 4) ?? Data()
+        if marker.prefix(3) == Data("ID3".utf8) {
+            // An ID3v2 tag some taggers put in front: the FLAC stream
+            // starts behind it (ten bytes of header, a syncsafe size,
+            // ten more with a footer). AVFoundation read such a file by
+            // the ID3 tag and never saw its Vorbis comments.
+            guard let rest = try handle.read(upToCount: 6), rest.count == 6 else { throw NotFLAC() }
+            let b = [UInt8](rest)
+            let size = Int(b[2] & 0x7f) << 21 | Int(b[3] & 0x7f) << 14 | Int(b[4] & 0x7f) << 7 | Int(b[5] & 0x7f)
+            try handle.seek(toOffset: UInt64(10 + size + (b[1] & 0x10 != 0 ? 10 : 0)))
+            marker = try handle.read(upToCount: 4) ?? Data()
+        }
+        guard marker == Data("fLaC".utf8) else { throw NotFLAC() }
         var meta = FLACMetadata()
         var last = false
         while !last {
@@ -82,7 +94,11 @@ public struct FLACMetadata: Sendable {
               let count = reader.uint32LE() else { return [] }
         var comments: [(key: String, value: String)] = []
         for _ in 0..<count {
-            guard let length = reader.uint32LE(), let entry = reader.string(Int(length)) else { break }
+            // One comment that is not UTF-8 (Latin-1 from an old tagger)
+            // is read as far as it goes, and does not end the list: the
+            // tags behind it were lost with it.
+            guard let length = reader.uint32LE(), let bytes = reader.bytes(Int(length)) else { break }
+            let entry = String(decoding: bytes, as: UTF8.self)
             guard let equals = entry.firstIndex(of: "=") else { continue }
             comments.append((String(entry[..<equals]).uppercased(), String(entry[entry.index(after: equals)...])))
         }

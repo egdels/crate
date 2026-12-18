@@ -33,5 +33,7 @@ let package = Package(
             name: "CrateCoreTests",
             dependencies: ["CrateCore"]
         ),
+        // The app's model, with a player that plays nothing.
+        .testTarget(name: "CrateTests", dependencies: ["Crate", "CrateCore"]),
     ]
 )

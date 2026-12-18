@@ -39,7 +39,8 @@ public struct SearchQuery: Equatable, Sendable {
 
     public func matches(_ track: Track) -> Bool {
         if let artist {
-            return Self.artistFields(of: track).contains { $0.localizedStandardContains(artist) }
+            let phrase = Self.fold(artist)
+            return Self.artistFields(of: track).contains { Self.holdsPhrase(Self.fold($0), phrase) }
         }
         if isEmpty { return true }
         let fields = Self.fields(of: track)
@@ -48,7 +49,7 @@ public struct SearchQuery: Equatable, Sendable {
 
     public func matches(_ album: Album) -> Bool {
         if let artist {
-            return album.artist.localizedStandardContains(artist) || album.tracks.contains(where: matches)
+            return Self.holdsPhrase(Self.fold(album.artist), Self.fold(artist)) || album.tracks.contains(where: matches)
         }
         if isEmpty { return true }
         let fields = Self.fields(of: album)
@@ -56,6 +57,30 @@ public struct SearchQuery: Equatable, Sendable {
             return true
         }
         return album.tracks.contains(where: matches)
+    }
+
+    /// Case and accents folded, as `localizedStandardContains` compares.
+    static func fold(_ text: String, locale: Locale = .current) -> String {
+        // No .widthInsensitive: localizedStandardContains does not ignore width.
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: locale)
+    }
+
+    /// Whether the folded `text` holds the folded `phrase` as whole
+    /// words: the artist view of "Yes" is not that of "Eyes Adrift"
+    /// too, nor "Air" that of "Fairport Convention". Where the phrase
+    /// itself begins or ends with a sign, that end is free.
+    static func holdsPhrase(_ text: String, _ phrase: String) -> Bool {
+        guard let first = phrase.first, let last = phrase.last else { return false }
+        func inWord(_ character: Character) -> Bool { character.isLetter || character.isNumber }
+        var from = text.startIndex
+        while let found = text.range(of: phrase, range: from..<text.endIndex) {
+            let freeBefore = !inWord(first) || found.lowerBound == text.startIndex
+                || !inWord(text[text.index(before: found.lowerBound)])
+            let freeAfter = !inWord(last) || found.upperBound == text.endIndex || !inWord(text[found.upperBound])
+            if freeBefore && freeAfter { return true }
+            from = text.index(after: found.lowerBound)
+        }
+        return false
     }
 
     static func artistFields(of track: Track) -> [String] {

@@ -13,10 +13,13 @@ import Testing
         try dir.file("notes.txt")
         try dir.file(".hidden.mp3")
         try dir.file("Thing.app/Contents/inside.mp3")
+        // Folders the system takes for packages by their names.
+        let c = try dir.file("Dream.Theater/c.mp3")
+        let d = try dir.file("Garage.band/d.mp3")
         try FileManager.default.createDirectory(at: dir.url.appendingPathComponent("folder.mp3"), withIntermediateDirectories: true)
 
         let files = try LibraryScanner().scan(dir.url)
-        #expect(files.map(\.url) == [a, b].sorted { $0.path < $1.path })
+        #expect(files.map(\.url) == [a, b, c, d].sorted { $0.path < $1.path })
         #expect(files.allSatisfy { $0.fileSize == 1 })
     }
 
@@ -30,8 +33,13 @@ import Testing
     @Test func oggIsListedOnlyWhereTheSystemReadsIt() throws {
         let dir = try TemporaryDirectory()
         let files = try [dir.file("a.ogg"), dir.file("b.opus"), dir.file("c.OGA")]
-        let found = try LibraryScanner().scan(dir.url)
-        #expect(found.map(\.url) == (LibraryScanner.systemReadsOgg ? files.sorted { $0.path < $1.path } : []))
+        // Asked of both kinds of scanner, so that one of the two answers
+        // is not the empty one whatever this system reads.
+        for reads in [true, false] {
+            let found = try LibraryScanner(extensions: LibraryScanner.extensions(oggToo: reads)).scan(dir.url)
+            #expect(found.map(\.url) == (reads ? files.sorted { $0.path < $1.path } : []))
+        }
+        #expect(LibraryScanner().extensions == LibraryScanner.extensions(oggToo: LibraryScanner.systemReadsOgg))
     }
 
     @Test func missingFolderThrows() {

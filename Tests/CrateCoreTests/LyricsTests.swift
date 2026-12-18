@@ -87,4 +87,16 @@ import Testing
         #expect(FileLyricsSource.decode(latin) == "Grüße")
         #expect(FileLyricsSource.decode(Data("Grüße".utf8)) == "Grüße")
     }
+
+    /// Old Mac files end their lines with a lone CR; Windows' "Unicode"
+    /// text is UTF-16 with a byte order mark.
+    @Test func loneCarriageReturnsAndUTF16AreRead() {
+        let lyrics = Lyrics.parse("[00:01.00]One\r[00:02.00]Two\r")
+        #expect(lyrics.lines.map(\.text) == ["One", "Two"])
+        for encoding in [String.Encoding.utf16LittleEndian, .utf16BigEndian] {
+            let mark: [UInt8] = encoding == .utf16LittleEndian ? [0xff, 0xfe] : [0xfe, 0xff]
+            let data = Data(mark) + "[00:01.00]Süß\n".data(using: encoding)!
+            #expect(FileLyricsSource.decode(data) == "[00:01.00]Süß\n")
+        }
+    }
 }

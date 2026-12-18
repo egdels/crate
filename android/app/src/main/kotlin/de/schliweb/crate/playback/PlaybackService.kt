@@ -42,6 +42,7 @@ import de.schliweb.crate.MainActivity
 import de.schliweb.crate.SharedBookmarks
 import de.schliweb.crate.SharedFavorites
 import de.schliweb.crate.SharedPractice
+import de.schliweb.crate.core.PlaybackState
 import de.schliweb.crate.core.PracticeLoop
 import de.schliweb.crate.core.ReplayGain
 import de.schliweb.crate.core.Skip
@@ -116,6 +117,15 @@ class PlaybackService : MediaSessionService() {
     private var loopTarget: Pair<String, PracticeLoop>? = null
     /** The item the settings were last applied to. */
     private var practisedId: String? = null
+    /** A controller has just set a whole new playlist. */
+    private var playlistReplaced = false
+    /** Whether the playlist held anything yet: before the restore it is
+     *  empty, and that is not what to write down. */
+    private var hadItems = false
+
+    /** One thread, so the files are written in order. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val playbackWriter = Dispatchers.IO.limitedParallelism(1)
 
     override fun onCreate() {
         super.onCreate()
@@ -157,19 +167,33 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                // A new playlist while shuffle is on: the player draws an
+                // order of its own for it and ignores where it starts, so
+                // the track started sat anywhere in the lap and what the
+                // order had before it never played (of a 12-track album,
+                // five to six tracks on average).
+                if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED && playlistReplaced) {
+                    playlistReplaced = false
+                    reorder(player, queuedNext = IntRange.EMPTY, currentFirst = true)
+                }
                 // Items moved: the loop message points at an index.
                 applyPractice(player, force = true)
+                if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) savePlayback(player)
             }
 
             override fun onShuffleModeEnabledChanged(enabled: Boolean) {
                 if (enabled) reorder(player, queuedNext = IntRange.EMPTY, currentFirst = true)
+                savePlayback(player)
             }
+
+            override fun onRepeatModeChanged(repeatMode: Int) = savePlayback(player)
         })
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 updateButtons()
                 recordPlay(player)
                 applyPractice(player)
+                savePlayback(player)
                 // A playlist set up paused at its mark is the restore after
                 // a restart: paused since the mark was set. A deliberate
                 // start (a tile, a row) also arrives paused, the controller
@@ -201,10 +225,12 @@ class PlaybackService : MediaSessionService() {
                         while (true) {
                             delay(BOOKMARK_INTERVAL_MS)
                             mark(player.currentMediaItem, player.currentPosition)
+                            savePlayback(player)
                         }
                     }
                 } else {
                     mark(player.currentMediaItem, player.currentPosition)
+                    savePlayback(player)
                 }
             }
 
@@ -216,6 +242,7 @@ class PlaybackService : MediaSessionService() {
                         if (reason == Player.DISCONTINUITY_REASON_SEEK) pausedAtMillis = null
                         if (oldPosition.mediaItemIndex != newPosition.mediaItemIndex) mark(oldPosition.mediaItem, oldPosition.positionMs)
                         mark(newPosition.mediaItem, newPosition.positionMs)
+                        savePlayback(player)
                     }
                 }
             }
@@ -277,6 +304,45 @@ class PlaybackService : MediaSessionService() {
             .setPosition(player.currentMediaItemIndex, end)
             .setDeleteAfterDelivery(false)
             .send()
+    }
+
+    /** Where playback stands, as the next launch finds it. */
+    private fun playbackState(player: Player): PlaybackState? {
+        val count = player.mediaItemCount
+        val index = player.currentMediaItemIndex
+        if (count == 0 || index !in 0 until count) return null
+        val items = (0 until count).map { player.getMediaItemAt(it) }
+        return PlaybackState(
+            trackIds = items.map { it.mediaId },
+            asAlbum = items.any { it.mediaMetadata.extras?.getBoolean(KEY_AS_ALBUM) == true },
+            currentIndex = index,
+            position = player.currentPosition.coerceAtLeast(0) / 1000.0,
+            isShuffled = player.shuffleModeEnabled,
+            repeatMode = player.repeatMode,
+        )
+    }
+
+    /** Writes down the playlist, the cursor and the position, so the
+     *  next launch comes up paused right here: on every change of item,
+     *  playlist or mode, on pause and seek, and every ten seconds of
+     *  playback; the store rewrites the playlist only when it changed.
+     *  Here and not in the view model: that one ends with the activity,
+     *  while the music plays on, and what it had written was where the
+     *  app was swiped away. A playlist emptied (the folder of what
+     *  played was removed) takes the files with it; the empty one before
+     *  the restore does not. */
+    private fun savePlayback(player: Player) {
+        val store = (application as CrateApplication).playback
+        val state = playbackState(player)
+        if (state == null) {
+            if (hadItems && player.mediaItemCount == 0) {
+                hadItems = false
+                scope.launch(playbackWriter) { runCatching { store.clear() } }
+            }
+            return
+        }
+        hadItems = true
+        scope.launch(playbackWriter) { runCatching { store.save(state) } }
     }
 
     /** An audiobook's place: the mark for a spoken or long track, nothing
@@ -353,11 +419,36 @@ class PlaybackService : MediaSessionService() {
 
     private val callback = object : MediaSession.Callback {
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
-            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
-                .add(SessionCommand(COMMAND_QUEUED_NEXT, Bundle.EMPTY))
-                .add(SessionCommand(COMMAND_TOGGLE_FAVORITE, Bundle.EMPTY))
+            // The app itself, the notification and whatever the system
+            // trusts (its media controls, Bluetooth, a notification
+            // listener) get everything. The service is exported, so any
+            // other app may connect too: it may press the buttons, but
+            // not read the queue (the items' ids are file paths), put
+            // files of its choosing into it or set a heart.
+            val own = controller.packageName == packageName
+            if (own || controller.isTrusted || session.isMediaNotificationController(controller)) {
+                val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                    .add(SessionCommand(COMMAND_QUEUED_NEXT, Bundle.EMPTY))
+                    .add(SessionCommand(COMMAND_TOGGLE_FAVORITE, Bundle.EMPTY))
+                    .build()
+                return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands).build()
+            }
+            val buttons = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
+                .removeAll(Player.COMMAND_CHANGE_MEDIA_ITEMS, Player.COMMAND_SET_MEDIA_ITEM, Player.COMMAND_GET_TIMELINE)
                 .build()
-            return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands).build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailablePlayerCommands(buttons)
+                .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS)
+                .build()
+        }
+
+        override fun onSetMediaItems(
+            mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: List<MediaItem>,
+            startIndex: Int, startPositionMs: Long,
+        ): ListenableFuture<MediaItemsWithStartPosition> {
+            // The player gets them once this future is done; see onTimelineChanged.
+            playlistReplaced = true
+            return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
         }
 
         /** The system's "resume" after the process was gone (its media
@@ -382,7 +473,11 @@ class PlaybackService : MediaSessionService() {
                 if (offset == state.currentIndex) index = restored.size
                 restored += track
             }
-            val items = withContext(Dispatchers.Default) { mediaItems(app, restored, app.library.albums, state.asAlbum) }
+            val items = withContext(Dispatchers.Default) { restoredItems(app, restored, app.library.albums, state.asAlbum) }
+            // The modes too, or the next save wrote them down as off.
+            mediaSession.player.repeatMode = state.repeatMode
+            mediaSession.player.shuffleModeEnabled = state.isShuffled
+            playlistReplaced = true
             MediaItemsWithStartPosition(items, index, (state.position * 1000).toLong())
         }
 
@@ -449,6 +544,10 @@ class PlaybackService : MediaSessionService() {
         /** Double, dB: the item's loudness correction, see `Track.trackGain`. */
         const val KEY_GAIN = "de.schliweb.crate.gain"
 
+        /** Boolean: the item was queued as part of an album (and has its
+         *  gain), for the queue as it is written down. */
+        const val KEY_AS_ALBUM = "de.schliweb.crate.as_album"
+
         /** Custom session command from the view model: the items at
          *  [KEY_START] (int, count [KEY_COUNT]) were just inserted as
          *  "play next" into a playlist now [KEY_TOTAL] long; while
@@ -468,6 +567,11 @@ class PlaybackService : MediaSessionService() {
         scope.cancel()
         session?.run {
             mark(player.currentMediaItem, player.currentPosition)
+            // The scope is gone; this one write waits, behind any still on its way.
+            playbackState(player)?.let { state ->
+                val store = (application as CrateApplication).playback
+                runCatching { kotlinx.coroutines.runBlocking(playbackWriter) { store.save(state) } }
+            }
             player.release()
             release()
         }

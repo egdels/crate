@@ -45,6 +45,8 @@ public actor Library {
     /// tracks lack fields a newer one reads: the next full rescan reads
     /// every file, not only the changed ones, and clears this.
     public private(set) var needsRescan = false
+    /// The version of the index as it was loaded.
+    private var loadedVersion = LibrarySnapshot.currentVersion
     /// Folders already re-read in full for `needsRescan` in this session,
     /// so a folder that was unreachable is the only one read again in
     /// full on the next rescan.
@@ -82,6 +84,7 @@ public actor Library {
         folders = snapshot.folders
         tracks = snapshot.tracks.sorted { $0.url.path < $1.url.path }
         needsRescan = snapshot.version < LibrarySnapshot.currentVersion
+        loadedVersion = snapshot.version
         reread = []
     }
 
@@ -204,8 +207,13 @@ public actor Library {
 
     // MARK: - Internals
 
+    /// While the full re-read is pending the index keeps the version
+    /// it was read with: written as the current one by the first save
+    /// (a folder added, one of two folders rescanned), the re-read was
+    /// forgotten at the next launch and the tracks kept the old tags.
     private func save() throws {
-        try store.save(LibrarySnapshot(folders: folders, tracks: tracks))
+        let version = needsRescan ? loadedVersion : LibrarySnapshot.currentVersion
+        try store.save(LibrarySnapshot(version: version, folders: folders, tracks: tracks))
     }
 
     private func readAll(_ files: [ScannedFile], progress: Progress?) async -> [(ScannedFile, Result<TrackMetadata, any Error>)] {

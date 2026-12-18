@@ -41,8 +41,15 @@ class LinuxMetadataReader : MetadataReader {
 
     override suspend fun read(file: ScannedFile): TrackMetadata = withContext(Dispatchers.IO) {
         if (file.fileSize == 0L) throw IOException("empty file: ${file.path}")
-        parsed(File(file.path))?.takeIf { it.title != null || it.duration > 0 }?.let { return@withContext it }
-        pipelines.withPermit { discover(file.uri) }
+        // A length, as on Android: a title alone took a file read half.
+        val own = parsed(File(file.path))?.takeIf { it.duration > 0 && it.duration.isFinite() }
+            ?: return@withContext pipelines.withPermit { discover(file.uri) }
+        // An MP4 without a title may be one whose tags sit where the
+        // parser does not look: GStreamer is asked, and heard only when
+        // it has a title.
+        val mp4 = Paths.extension(file.path) in setOf("m4a", "m4b")
+        if (own.title != null || !mp4) return@withContext own
+        runCatching { pipelines.withPermit { discover(file.uri) } }.getOrNull()?.takeIf { it.title != null } ?: own
     }
 
     private fun discover(uri: String): TrackMetadata {
@@ -102,9 +109,9 @@ class LinuxMetadataReader : MetadataReader {
          *  they do not read or a file they fail on. */
         fun parsed(file: File): TrackMetadata? = runCatching {
             when (Paths.extension(file.name)) {
-                "flac" -> FileInputStream(file).use { FlacMetadata.read(it).toTrackMetadata() }
-                "mp3" -> FileByteSource(file).use(Mp3Metadata::read).metadata
-                "m4a", "m4b" -> FileByteSource(file).use(Mp4Metadata::read).metadata
+                "flac" -> FileInputStream(file).use { FlacMetadata.read(it, pictures = false).toTrackMetadata() }
+                "mp3" -> FileByteSource(file).use { Mp3Metadata.read(it, pictures = false) }.metadata
+                "m4a", "m4b" -> FileByteSource(file).use { Mp4Metadata.read(it, pictures = false) }.metadata
                 else -> null
             }
         }.getOrNull()
@@ -113,8 +120,8 @@ class LinuxMetadataReader : MetadataReader {
         fun cover(file: File): ByteArray? = runCatching {
             when (Paths.extension(file.name)) {
                 "flac" -> FileInputStream(file).use { FlacMetadata.read(it).cover?.data }
-                "mp3" -> FileByteSource(file).use(Mp3Metadata::read).cover?.data
-                "m4a", "m4b" -> FileByteSource(file).use(Mp4Metadata::read).cover?.data
+                "mp3" -> FileByteSource(file).use { Mp3Metadata.read(it) }.cover?.data
+                "m4a", "m4b" -> FileByteSource(file).use { Mp4Metadata.read(it) }.cover?.data
                 else -> null
             }
         }.getOrNull()

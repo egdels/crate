@@ -212,7 +212,9 @@ JNIEXPORT jboolean JNICALL Java_de_schliweb_crate_library_NativeAnalysis_add(
         JNIEnv *env, jobject thiz, jlong handle, jobject buffer, jint offset, jint size, jboolean floats) {
     analysis *a = (analysis *) (intptr_t) handle;
     const char *base = (*env)->GetDirectBufferAddress(env, buffer);
-    if (!base || offset < 0 || size < 0) return JNI_FALSE;
+    if (!a || !base || offset < 0 || size < 0) return JNI_FALSE;
+    // Not past the buffer's end, whatever the caller counted.
+    if ((jlong) offset + size > (*env)->GetDirectBufferCapacity(env, buffer)) return JNI_FALSE;
     base += offset;
     const int channels = a->channels;
     const int width = floats ? 4 : 2;
@@ -292,7 +294,7 @@ JNIEXPORT jint JNICALL Java_de_schliweb_crate_library_NativeAnalysis_finish(
 JNIEXPORT void JNICALL Java_de_schliweb_crate_library_NativeAnalysis_zeroNonFinite(
         JNIEnv *env, jobject thiz, jobject buffer, jint size) {
     float *samples = (*env)->GetDirectBufferAddress(env, buffer);
-    if (!samples) return;
+    if (!samples || size < 0 || size > (*env)->GetDirectBufferCapacity(env, buffer)) return;
     for (jint i = 0; i < size / 4; i++) {
         if (!isfinite(samples[i])) samples[i] = 0;
     }

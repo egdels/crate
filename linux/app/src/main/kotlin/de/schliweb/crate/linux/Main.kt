@@ -108,7 +108,14 @@ private fun dataDirectory(): File {
 
 /** GNOME's dark style; other desktops get the light one for now. */
 private fun prefersDark(): Boolean = runCatching {
-    val process = ProcessBuilder("gsettings", "get", "org.gnome.desktop.interface", "color-scheme").start()
+    val process = ProcessBuilder("gsettings", "get", "org.gnome.desktop.interface", "color-scheme")
+        .redirectErrorStream(true).start()
+    // Not for ever: the window waits for this answer, and a gsettings
+    // without its session bus does not give one.
+    if (!process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) {
+        process.destroyForcibly()
+        return@runCatching false
+    }
     process.inputStream.bufferedReader().readText().contains("dark")
 }.getOrDefault(false)
 

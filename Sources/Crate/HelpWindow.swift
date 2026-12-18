@@ -15,6 +15,8 @@ enum Help {
     static let repository = URL(string: "https://github.com/egdels/crate")!
 
     private static var window: NSWindow?
+    /// The help window, once it was opened.
+    static var shown: NSWindow? { window }
 
     static func show() {
         if window == nil {

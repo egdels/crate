@@ -189,7 +189,9 @@ data class Album(
             var start = 0
             while (start < keyed.size) {
                 var end = start + 1
-                while (end < keyed.size && naturalCompare(keyed[end].artist, keyed[start].artist) == 0) end++
+                // One artist in two spellings ("Beyoncé", "Beyonce") is
+                // one run: apart, each spelling had its own row of years.
+                while (end < keyed.size && naturalCompare(keyed[end].artist, keyed[start].artist, exact = false) == 0) end++
                 val run = keyed.subList(start, end)
                 val numbers = seriesNumbers(run.map { it.title }) ?: List(run.size) { null }
                 val byYear = Comparator<Keyed> { a, b ->
@@ -331,9 +333,30 @@ data class Album(
          *  "Winterworks" compare equal, as do "Band" and "Band;". NFC
          *  first: a decomposed "ö" is "o" plus a combining mark, which the
          *  filter would drop, so "Björk" from two taggers would split
-         *  (Swift compares the two forms as equal). */
-        internal fun looseKey(text: String): String =
-            java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFC).lowercase().filter { it.isLetterOrDigit() }
+         *  (Swift compares the two forms as equal).
+         *  Letters, marks and numbers of every kind, as the Swift core's
+         *  `CharacterSet.alphanumerics`: `isLetterOrDigit` dropped the
+         *  vowel signs of Indic scripts and numbers like "½". A name of
+         *  signs alone ("+", "÷") is its own key: with an empty one such
+         *  albums counted as untagged, and two of them in a folder as one. */
+        internal fun looseKey(text: String): String {
+            val lowered = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFC).lowercase()
+            val key = StringBuilder()
+            var i = 0
+            while (i < lowered.length) {
+                val point = lowered.codePointAt(i)
+                if (Character.getType(point).toByte() in KEY_TYPES) key.appendCodePoint(point)
+                i += Character.charCount(point)
+            }
+            return if (key.isEmpty()) lowered.trim() else key.toString()
+        }
+
+        private val KEY_TYPES = setOf(
+            Character.UPPERCASE_LETTER, Character.LOWERCASE_LETTER, Character.TITLECASE_LETTER,
+            Character.MODIFIER_LETTER, Character.OTHER_LETTER,
+            Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK,
+            Character.DECIMAL_DIGIT_NUMBER, Character.LETTER_NUMBER, Character.OTHER_NUMBER,
+        )
 
         /** The parent folder, or the grandparent when the parent is a
          *  disc folder like "CD1", "Disc 2" or "Disk02". */

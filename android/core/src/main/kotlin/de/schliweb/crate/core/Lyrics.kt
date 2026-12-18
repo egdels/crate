@@ -41,7 +41,8 @@ data class Lyrics(val lines: List<Line>) {
             val plain = mutableListOf<Line>()
             var offset = 0.0
             var sawStamp = false
-            for (raw in text.split("\r\n", "\n")) {
+            // A lone CR too (old Mac files): the whole text was one line.
+            for (raw in text.split("\r\n", "\n", "\r")) {
                 val line = raw.trim()
                 var rest = line
                 val stamps = mutableListOf<Double>()
@@ -84,9 +85,17 @@ data class Lyrics(val lines: List<Line>) {
 
         /** A lyrics file's bytes as text: UTF-8, or Windows-1252 when
          *  they are not valid UTF-8 (older German .txt lyrics, whose
-         *  umlauts became replacement characters). As the Mac's
-         *  `FileLyricsSource.decode`. */
+         *  umlauts became replacement characters), or UTF-16 when they
+         *  start with its byte order mark (Windows' "Unicode" text,
+         *  which read as Windows-1252 was a zero byte between all
+         *  letters). As the Mac's `FileLyricsSource.decode`. */
         fun decode(bytes: ByteArray): String = try {
+            if (bytes.size >= 2 && bytes[0] == 0xff.toByte() && bytes[1] == 0xfe.toByte()) {
+                return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+            }
+            if (bytes.size >= 2 && bytes[0] == 0xfe.toByte() && bytes[1] == 0xff.toByte()) {
+                return String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+            }
             Charsets.UTF_8.newDecoder()
                 .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
                 .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)

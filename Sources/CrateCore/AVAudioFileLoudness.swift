@@ -24,7 +24,7 @@ extension LoudnessMeter {
         let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
         let format = file.processingFormat
         let channels = Int(format.channelCount)
-        var meter = LoudnessMeter(sampleRate: format.sampleRate, channelCount: channels)
+        var meter = LoudnessMeter(sampleRate: format.sampleRate, channelCount: channels, weights: weights(for: format))
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 65_536) else { return nil }
         // Counted here, not asked of the file: `framePosition` raises an
         // Objective-C exception (uncatchable, the app dies) on a damaged
@@ -43,10 +43,59 @@ extension LoudnessMeter {
             }
             let frames = Int(buffer.frameLength)
             guard frames > 0, let data = buffer.floatChannelData else { break }
+            // A float file may hold samples that are no numbers; they
+            // count as silence, as on Android. One infinite sample made
+            // the peak infinite, which JSON cannot hold, and from then
+            // on no save of the measurements went through at all.
+            for c in 0..<channels {
+                let samples = data[c]
+                for i in 0..<frames where !samples[i].isFinite { samples[i] = 0 }
+            }
             meter.add(frames: frames, channels: (0..<channels).map { UnsafePointer(data[$0]) })
             position += AVAudioFramePosition(frames)
         }
         return meter.finalResult
+    }
+
+    /// What each channel of a surround file counts in BS.1770, by the
+    /// file's own layout: the bass channel nothing, the surrounds 1.41,
+    /// the rest 1. nil for mono and stereo and where the layout does
+    /// not say (the meter then takes the usual order). By the order
+    /// alone a 5.1 AAC file, which comes as C L R Ls Rs LFE, had its
+    /// left surround left out and its bass counted 1.41 times.
+    static func weights(for format: AVAudioFormat) -> [Double]? {
+        let count = Int(format.channelCount)
+        guard count > 2, let layout = format.channelLayout else { return nil }
+        var labels: [AudioChannelLabel] = []
+        func read(_ pointer: UnsafePointer<AudioChannelLayout>) {
+            // The descriptions follow the struct, which declares one.
+            let offset = MemoryLayout<AudioChannelLayout>.offset(of: \.mChannelDescriptions)!
+            let first = UnsafeRawPointer(pointer).advanced(by: offset).assumingMemoryBound(to: AudioChannelDescription.self)
+            labels = (0..<Int(pointer.pointee.mNumberChannelDescriptions)).map { first[$0].mChannelLabel }
+        }
+        if layout.layoutTag == kAudioChannelLayoutTag_UseChannelDescriptions {
+            read(layout.layout)
+        } else {
+            var tag = layout.layoutTag
+            var size: UInt32 = 0
+            let tagSize = UInt32(MemoryLayout<AudioChannelLayoutTag>.size)
+            guard AudioFormatGetPropertyInfo(kAudioFormatProperty_ChannelLayoutForTag, tagSize, &tag, &size) == noErr,
+                  size >= UInt32(MemoryLayout<AudioChannelLayout>.size) else { return nil }
+            let memory = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<AudioChannelLayout>.alignment)
+            defer { memory.deallocate() }
+            guard AudioFormatGetProperty(kAudioFormatProperty_ChannelLayoutForTag, tagSize, &tag, &size, memory) == noErr else { return nil }
+            read(UnsafePointer(memory.assumingMemoryBound(to: AudioChannelLayout.self)))
+        }
+        guard labels.count == count else { return nil }
+        return labels.map { label in
+            switch label {
+            case kAudioChannelLabel_LFEScreen, kAudioChannelLabel_LFE2: return 0
+            case kAudioChannelLabel_LeftSurround, kAudioChannelLabel_RightSurround,
+                 kAudioChannelLabel_RearSurroundLeft, kAudioChannelLabel_RearSurroundRight,
+                 kAudioChannelLabel_LeftSurroundDirect, kAudioChannelLabel_RightSurroundDirect: return 1.41
+            default: return 1
+            }
+        }
     }
 
     /// Samples per read of an own decoder: 64 MP3 frames, about 1.7 s.

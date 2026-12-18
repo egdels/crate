@@ -43,7 +43,7 @@ class SafLyricsSource(private val context: Context) : LyricsSource {
             val folder = File(uri.path ?: return null).parentFile ?: return null
             for (name in names) {
                 val file = File(folder, name)
-                if (file.isFile) return file.readText()
+                if (file.isFile) return Lyrics.decode(file.readBytes())
             }
             return null
         }
@@ -68,8 +68,8 @@ class SafLyricsSource(private val context: Context) : LyricsSource {
                     val flac = FlacMetadata.read(stream)
                     flac.value("LYRICS") ?: flac.value("UNSYNCEDLYRICS") ?: flac.value("UNSYNCED LYRICS")
                 }
-                "mp3" -> ContentByteSource(context, uri).use { Mp3Metadata.read(it).lyrics }
-                "m4a", "m4b" -> ContentByteSource(context, uri).use { Mp4Metadata.read(it).lyrics }
+                "mp3" -> ContentByteSource(context, uri).use { Mp3Metadata.read(it, pictures = false).lyrics }
+                "m4a", "m4b" -> ContentByteSource(context, uri).use { Mp4Metadata.read(it, pictures = false).lyrics }
                 else -> null
             }
         }.getOrNull()?.takeIf { it.isNotBlank() }

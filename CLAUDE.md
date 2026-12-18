@@ -27,7 +27,7 @@ never sees it.
 
 ```sh
 swift build                    # whole package
-swift test                     # 213 tests, Swift Testing, needs Xcode (macro plugins); ~13 s, plays silence
+swift test                     # 235 tests (228 CrateCoreTests, 7 CrateTests on the model), Swift Testing, needs Xcode (macro plugins); ~17 s, plays silence
 swift run crate-scan <folder>  # tag-reader check against real files, prints gaps
 swift run crate-scan <folder> --lyrics   # counts files with lyrics (USLT/SYLT, ©lyr, FLAC LYRICS, .lrc)
 swift run crate-scan <folder> --loudness # BS.1770 loudness, peak and gain per file, with the speed
@@ -38,7 +38,8 @@ scripts/covers.py [--dry-run|--accept|--no-itunes] <folder>  # covers from Music
                                # fallback, checked against the track list; writes cover.jpg into the album folder
 swift run crate-scan <folder> --covers   # JSON of the albums the app shows without a cover (covers.py reads it)
 scripts/tags.py [--dry-run|--local|--no-itunes|--undo <journal>] <folder>  # tag gaps and broken values filled
-                               # locally and from MusicBrainz/iTunes, journal in ~/.cache/crate-tags; mutagen in a venv there
+                               # locally and from MusicBrainz/iTunes, journal in ~/.cache/crate-tags (a line per file,
+                               # written before the file is; --undo reads the older .json too); mutagen in a venv there
 swift run crate-scan <folder> --json     # every album with its tracks' tags as JSON (tags.py reads it)
 swift run crate-scan <folder | file | list.txt> --repeats  # what each track plays more than once (Repeats)
 scripts/sync.py [--copy] <source> <target>  # compare two copies of a collection (names Unicode-normalised:
@@ -73,7 +74,7 @@ Android, from `android/` (needs JDK 17+, Android SDK with platform 37;
 `ANDROID_HOME` is set on this machine, Gradle 9.7 via the wrapper):
 
 ```sh
-./gradlew :core:test             # 168 JVM tests, ~2 s
+./gradlew :core:test             # 183 JVM tests, ~2 s
 CRATE_MUSIC_DIRS=~/Music/Music/Media.localized ./gradlew :core:test --tests '*TagParserTest*' -i
                                  # also runs the MP3/MP4 parsers over real files (colon-separated dirs)
 ./gradlew :app:testDebugUnitTest # 12 JVM tests in the app module (GainProcessor, also through Media3's pipeline), ~10 s
@@ -115,11 +116,12 @@ Sources/CrateDecoders/ C target: minimp3 and dr_flac behind crate_mp3_open/
                       crate_flac_open/crate_decoder_read, for the loudness
                       analysis; the two headers are included from
                       android/app/src/main/cpp (one copy in the repository)
-Sources/Crate/        SwiftUI app: CrateApp, PlayerModel (@Observable,
+Sources/Crate/        SwiftUI app: CrateApp, PlayerModel (ObservableObject,
                       the only UI state), ContentView (album grid + track
                       list + empty state), PlayerBar, PlayClock, Trial (CRATE_HOME)
 Sources/crate-scan/   developer tool
 Tests/CrateCoreTests/ Swift Testing; fakes for reader; real WAVs for AVFoundation
+Tests/CrateTests/     the model (PlayerModel) with a fake player and stores in a temporary folder
 Packaging/Info.plist  bundle metadata for scripts/bundle.sh
 ```
 
@@ -348,7 +350,7 @@ playback stutters: a VM matter, not the app's.
 
 ## Status
 
-Done and committed: CrateCore with 92 tests; crate-scan; the app verified
+Done and committed: CrateCore with its tests; crate-scan; the app verified
 end to end on screen (empty state, folder picker, grid, double-click,
 transport, seek, volume, auto-advance, rescan); album artwork
 (`ArtworkReader`/`ArtworkCache`, thumbnails under Application
@@ -399,7 +401,7 @@ ScrollView-based grid on macOS 26; the field sits in the toolbar instead.
 Scan feedback is the footer line under the grid (`PlayerModel.statusText`);
 while a search hides the selected album, the detail shows the search
 results (`PlayerModel.detail`).
-The NavigationSplitView must be the window's root from the first frame
+The NavigationView (a NavigationSplitView when this was found) must be the window's root from the first frame
 and carry the toolbar items itself (`.toolbar`, `.searchable` on it in
 ContentView): a split view that replaces the empty state later, or
 toolbar items registered by a column whose content changes right away
@@ -1431,6 +1433,184 @@ it on every offered track of its album (`PracticeBook.setTempo(_:
 forBook:)` / `withTempo`), key, tuning and loop stay per file; reset
 goes through the same path. Verified on the emulator with a two-file
 book (practice.json gets both files, reset clears both).
+
+Third review (2026-12-18, eight agents over the whole code at 0.19.1,
+the older code for the first time; the top findings checked in the
+code before acting, each repair with a test where one could be
+written, the new tests checked to fail without their rule). Not
+committed when written; the changelog's Unreleased section lists what
+a user sees. Mac, repaired: a preload that was replaced or withdrawn
+(Play Next, shuffle, a removed track) stays scheduled in the player
+node and played while the window showed another track, so `preload`
+restarts the current segment from its position when it has to take
+one back (`aReplacedPreloadDoesNotPlay`; a trial run with tracks of
+different lengths showed the right file playing by when it ended);
+the position at an output change comes from the last one known
+(`lastPosition`), not the segment's start; `PlayQueue` looks entries
+up in a dictionary (`upcoming` was quadratic) and `removeAll` keeps
+the cursor on what plays; a file that does not open keeps its
+bookmark, a save before the restore or after a failed one keeps the
+saved queue (`restoreTried`, `restoreFailed`), `finish` only for a
+file heard to its end; the re-read after a version bump no longer
+holds up a Finder open; a player that does not start is not shown
+playing; the remote commands' handlers are `@Sendable` and hop to the
+main thread (the lesson of 0.6.x again; only the workflow's DMG can
+show it); ⌘←/→/↑/↓/⌫ go to the text while a text field has the focus
+(`typing` in MenuCommands.swift, not tried with real keys); the volume
+is kept in the defaults (`remembersVolume`, the real app only); the
+Dock click asks for the player's window, not any window (not tried on
+screen). `Tests/CrateTests` is new: the model with a fake player.
+Android, repaired and seen on the Pixel_9a emulator: an album started
+with shuffle on has the tapped track first and all others behind it
+(the service reorders on `onSetMediaItems`, `playlistReplaced`; the
+shuffle order of `setMediaItems` ignores the start index), four
+starts, twelve of thirteen upcoming each time; the service saves
+`queue.json` and `position.json` itself (the view model did, so a
+skip from the notification with the activity gone was not saved; seen
+with the task swiped away: skip, ten seconds, pause, each in the
+file, and the restart came up there); only Crate, the system and
+trusted controllers may change the queue (`onConnect`); Clear and
+Remove Folder remove runs of items; the search survives a rotation.
+The scan: `Mp4Metadata` compares an atom's size with what is left
+(a 64-bit size near the top went negative when added, and the walk
+went backwards until the heap was full, from a file of 64 bytes),
+reads `udta` whole only when small and else item by item without
+`covr`, knows `meta` without a version and straight in `moov`, an
+`mvhd` length of all ones, text of data type 0; `Mp3Metadata` reads a
+big tag frame by frame without `APIC` (`withoutPictures`; a tag under
+256 KB or with whole-tag unsynchronisation is read as before), takes
+a v2.4 frame size as plain where the syncsafe reading leads nowhere
+(old iTunes), reads up to four tags one after the other, UTF-16
+without a BOM as little-endian, drops a BOM in the text and a "-->"
+picture; `FlacMetadata` (both cores) skips an ID3v2 tag in front;
+`read(..., pictures = false)` is what the scan and the lyrics lookup
+call. A parser's result counts when it has a length (a title was
+enough); an MP4 without a title asks the retriever and keeps its own
+result unless that has a title (the retriever alone gave such files
+the year 1904). All 318 files of the emulator's library read again:
+the same tags as before. `ArtworkCache` reads four covers at a time,
+drops a failed lookup from `inFlight` and survives a cover too big
+for the heap; its memory cache is a sixth of the heap (it held 22
+thumbnails). Backup rules (`res/xml`) leave out `library.json`,
+`queue.json` and `position.json`: restored on a new phone they named
+files without a grant. A store file that cannot be read is copied to
+`<name>.unreadable` before the next change writes over it. Both
+cores: the index keeps its old version while the re-read is pending
+(saved as current by the first save, the re-read was forgotten at the
+next launch; the emulator's index was at version 3 and had no sort
+names, which fits); `looseKey` gives a name of signs alone its own key ("+" and
+"÷" in one folder were one album) and keeps marks and numbers of
+every kind in Kotlin as `CharacterSet.alphanumerics` does; one artist
+in two spellings is one run (`naturalCompare(..., exact: false)`);
+the artist view matches whole words (`holdsPhrase`); lyrics with a
+lone CR and in UTF-16. Mac alone: packages are walked (the system
+takes ".band", ".theater", ".download" and more for packages by the
+name; only ".app" is left out now); non-finite float samples are
+silence (one infinite sample made the peak infinite, JSON cannot hold
+that, and every later save of `loudness.json` failed silently);
+surround files are weighted by their layout (`LoudnessMeter.weights`;
+5.1 AAC comes as C L R Ls Rs LFE: made files with a tone in one
+channel measure +1.5 dB in a surround and nothing in the bass
+channel, AAC and Vorbis alike); a FLAC comment that is not UTF-8 no
+longer ends the list; a loop read from `practice.json` is checked.
+Android alone: a target is reset after a reader of the app's own
+gave the file up; `codec.stop()` no longer keeps `release()` from
+running; `GainProcessor` rounds; `loudness.json` has one writer at a
+time; `_FILE_OFFSET_BITS=64`; analysis.c checks the buffer's
+capacity. Linux: no symlinked folders followed, Play after an error
+starts the track anew, `gsettings` gets two seconds, the packages
+carry LICENSE and THIRD-PARTY-NOTICES.md in `lib` (jpackage takes
+only `bin` and `lib` of the folder into the .deb and the .rpm). Scripts:
+`sync.py` keys names case-folded too (a case-only difference made the
+copy land on the other file on a disk that does not tell cases apart,
+whatever the dates) and never replaces a file the comparison did not
+pair; `tags.py` writes the journal line before the file
+(`.jsonl`), keeps capitals in words of up to four letters ("ABBA")
+and gives names without letters no group; `lyrics.py` moves a
+replaced file to `.old` and writes whole files; `covers.py` writes
+whole files and says "not looked up" when a request got no answer.
+All tried on made files in a scratch folder, none on the collection.
+Release flow: the release is a draft until the `publish` job has
+counted thirteen files; the token is read-only but for the jobs that
+upload; the actions are pinned to commits (the tags' targets on that
+day), appimagetool to 1.9.1 with its SHA-256 (as downloaded that
+day; not run), Xcode to the newest 26 on the runner (`XCODE_MAJOR`,
+the job fails with the list when there is none); the DMG is checked
+for both slices; the APK's certificate is compared with the
+repository variable `RELEASE_CERT_SHA256` when that is set; a tag
+without its Play changelog or CHANGELOG section fails early.
+`repeats-check.sh` ends on any sanitizer report. None of the
+workflow changes has run: the next tag is their first test, and
+since the release is a draft now, a failure leaves nothing public.
+Left as they are, with the reason: mono files are counted once
+(BS.1770) while the Mac's mixer puts a mono signal on both speakers
+at full level (measured offline: 0.5 in, 0.5 left and right), so a
+mono file plays 3 dB louder than a stereo one at the same target;
+changing that moves every mono file (much of the spoken word) by
+3 dB against the balance the developer set by ear and means measuring
+them again: the developer's call. A file with a ReplayGain track gain
+and no album gain is measured and the measurement wins: the index
+cannot tell that tag from Sound Check, and telling them apart is a
+new Track field and a version bump. `Paths.join("primary:", "Music")`
+gives "primary:/Music" for a picked storage root: changing it changes
+the ids of everyone who picked the root (favorites, history).
+`POST_NOTIFICATIONS` is declared and never asked for: a media
+session's notification needs no grant, and asking is a dialog. The
+grid's layout under the unexplained crash was not touched: still not
+reproduced. The media keys on the workflow's DMG, the menu shortcuts
+in a text field with real keys, the Dock click, TalkBack by ear and
+the Linux changes on a Linux machine are not checked. Parity on the
+Music app's folder after the changes: the same (224 lines); the
+developer's index was not run. Lessons: a tool that writes into the
+collection is tried on made files with the odd cases in them (two
+cases of one name, a run that dies half way) before it is trusted; a
+size read from a file is compared with what is left, never added
+first; what a fallback returns for a file without tags is part of
+the check (the year 1904).
+
+Checked after that, the same day. Monterey VM (the bundle as a trial):
+a ".band" folder scanned, the FLAC behind an ID3 tag with its Vorbis
+title, UTF-16 lyrics with CR line ends, Play Next late in a track (the
+right file by its length), quit and resume, no crash report. Emulator:
+the backup rules with the local transport (`bmgr backupnow`, `pm
+clear`, `bmgr restore`): favorites, history, bookmarks, practice and
+loudness came back to the byte, index and queue did not. TalkBack was
+switched on there but cannot be driven over adb: injected taps and
+keys pass it by (a tap on the slider seeks), so the names and actions
+are seen in the tree only, not used. Debian VM: all five packages
+built with a freshly fetched appimagetool 1.9.1 (the checksum held),
+the notices in .deb, .rpm and tar.gz, no symlinked folder followed,
+Play after "Internal data stream error" started the repaired file. On
+this Mac, a trial of the bundle with keys posted to its process alone
+(`CGEvent.postToPid`, the search field focused through Accessibility):
+⌘←, ⌘→, ⌘↑, ⌘↓ and ⌘⌫ went to the text and left track, tempo and loop
+alone, every time the trial was the frontmost app; whenever another
+app had come forward the menu's action ran instead (`NSApp.keyWindow`
+is nil then), which no real key press meets. The Dock click: with a
+temporary log line, the reopen event (sent to the process as an Apple
+event) with only the help window open reaches `showWindow`, with the
+player's window open it does not; what `showWindow` then does cannot
+be seen in a trial, `crate://main` goes to the installed copy. The
+volume has a test now (`rememberVolume(in:)`, a defaults suite of its
+own). Parity on the developer's index: the same (67,785 lines).
+`tags.py --dry-run --local` over the SSD copy: nothing to change,
+before and after; `sync.py` of the copy against itself: no name in
+two spellings; against the NAS the new and the committed `sync.py`
+count the same. The three network scripts on a copy of one album in a
+scratch folder (year, album artist and cover taken out first):
+`tags.py` put both back from MusicBrainz, seven lines in the journal,
+`--undo` restored seven files, ID3 v2.3 kept; `covers.py` wrote
+cover.jpg; `lyrics.py --replace` kept what was good. Given another
+song's .lrc under a track's name it kept that too, a fault of this
+review's own change ("an .lrc with too few lines to check has not
+failed"): with the lyrics as the prompt whisper "hears" 46 % of a
+wrong song's lines, but only three line starts, so the check has no
+verdict. No verdict now passes only for a file with fewer than five
+stamped lines; the wrong file was then replaced and kept as `.old`,
+the new one equal to the collection's own. Lesson: a rule about what
+a tool keeps is tried with the wrong thing in its place, not only
+with the right one. Still unchecked: the workflows, the media keys on
+their DMG, the Pixel 7a, TalkBack by hand, the x86_64 packages.
 
 **Open, in no fixed order:**
 
