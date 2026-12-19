@@ -347,7 +347,7 @@ class JsonLoudnessStore(val file: File) : LoudnessStore {
 
     override fun load(): Loudness? {
         if (!file.exists()) return null
-        return Loudness(json.decodeFromString(FileContents.serializer(), file.readText()).entries)
+        return Loudness(json.decodeFromString(FileContents.serializer(), file.readUtf8()).entries)
     }
 
     /** One save at a time: the analysis and a removed folder both save,

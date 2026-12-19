@@ -88,9 +88,18 @@ private val SORT_FOLDS = mapOf('ø' to "o", 'æ' to "ae", 'œ' to "oe", 'ł' to 
  * Without [exact] that last step is left out, and names that differ in
  * case or accents alone are equal: one artist in two spellings.
  */
-fun naturalCompare(a: String, b: String, exact: Boolean = true): Int {
-    val x = a.foldedForSorting()
-    val y = b.foldedForSorting()
+fun naturalCompare(a: String, b: String, exact: Boolean = true): Int =
+    naturalCompare(SortName(a), SortName(b), exact)
+
+/** A name with its folded form, worked out once: a sort compares each
+ *  name many times, and the folding is the expensive part. */
+class SortName(val text: String) {
+    internal val folded: String = text.foldedForSorting()
+}
+
+fun naturalCompare(a: SortName, b: SortName, exact: Boolean = true): Int {
+    val x = a.folded
+    val y = b.folded
     var i = 0
     var j = 0
     while (i < x.length && j < y.length) {
@@ -115,5 +124,5 @@ fun naturalCompare(a: String, b: String, exact: Boolean = true): Int {
         }
     }
     val byLength = (x.length - i).compareTo(y.length - j)
-    return if (byLength != 0) byLength else if (exact) a.compareTo(b) else 0
+    return if (byLength != 0) byLength else if (exact) a.text.compareTo(b.text) else 0
 }

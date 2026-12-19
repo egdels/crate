@@ -35,11 +35,11 @@ interface LibraryStore {
 /** One JSON file, written to a sibling first and renamed into place, so
  *  a crash mid-write leaves the old index intact. */
 class JsonLibraryStore(val file: File) : LibraryStore {
-    private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
+    private val json = Json { ignoreUnknownKeys = true }
 
     override fun load(): LibrarySnapshot? {
         if (!file.exists()) return null
-        return json.decodeFromString(LibrarySnapshot.serializer(), file.readText())
+        return json.decodeFromString(LibrarySnapshot.serializer(), file.readUtf8())
     }
 
     override fun save(snapshot: LibrarySnapshot) {
@@ -52,3 +52,8 @@ class JsonLibraryStore(val file: File) : LibraryStore {
         }
     }
 }
+
+/** The whole file as text, decoded in one go: `readText` goes through a
+ *  reader that copies piece by piece, which for an index of 20 MB took
+ *  as long on a phone as parsing it. */
+internal fun java.io.File.readUtf8(): String = String(readBytes(), Charsets.UTF_8)

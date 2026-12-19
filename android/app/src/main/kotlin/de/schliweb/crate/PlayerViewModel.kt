@@ -493,6 +493,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     /** Cached per album; the first call for an album reads its files. */
     suspend fun artwork(album: Album): Bitmap? = app.artwork.thumbnail(album)
 
+    /** What [artwork] would answer at once: a tile that comes back into
+     *  view shows its cover from its first frame. */
+    fun cachedArtwork(album: Album): Bitmap? = app.artwork.cached(album)
+
     // Opening files
 
     /** What a file manager hands over. A file that is in the library

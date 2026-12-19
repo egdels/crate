@@ -103,10 +103,21 @@ data class Album(
          */
         fun group(tracks: List<Track>, roots: List<String> = emptyList()): List<Album> {
             val buckets = LinkedHashMap<Key, Bucket>()
+            // A folder holds many tracks and an album title stands on
+            // each of its tracks: both keys are worked out once per
+            // value, not once per track (a large library took most of
+            // a second here on a phone, every time the app came up).
+            class Place(val folder: String, val lowered: String)
+            val places = HashMap<String, Place>()
+            val titles = HashMap<String, String>()
             for (track in tracks) {
-                val folder = groupingFolder(track.path)
-                val key = Key(folder.lowercase(), looseKey(track.album ?: ""))
-                buckets.getOrPut(key) { Bucket(folder, mutableListOf()) }.tracks.add(track)
+                val place = places.getOrPut(Paths.parent(track.path)) {
+                    val folder = groupingFolder(track.path)
+                    Place(folder, folder.lowercase())
+                }
+                val album = track.album ?: ""
+                val key = Key(place.lowered, titles.getOrPut(album) { looseKey(album) })
+                buckets.getOrPut(key) { Bucket(place.folder, mutableListOf()) }.tracks.add(track)
             }
 
             // Untagged tracks in a folder that holds exactly one tagged album
@@ -168,7 +179,7 @@ data class Album(
                     year = bucket.tracks.mapNotNull { it.year }.minOrNull(),
                     genre = mostCommon(bucket.tracks.mapNotNull { it.genre.trimmedOrNull() }),
                     folder = bucket.folder,
-                    tracks = bucket.tracks.sortedWith(trackOrder(bucket.folder)),
+                    tracks = inOrder(bucket.tracks, bucket.folder),
                 )
             }.let(::sorted)
         }
@@ -182,8 +193,8 @@ data class Album(
          * port of `Album.sorted` in the Swift core.
          */
         internal fun sorted(albums: List<Album>): List<Album> {
-            class Keyed(val album: Album, val artist: String, val title: String)
-            val keyed = albums.map { Keyed(it, it.sortArtist, it.sortTitle) }
+            class Keyed(val album: Album, val artist: SortName, val title: SortName)
+            val keyed = albums.map { Keyed(it, SortName(it.sortArtist), SortName(it.sortTitle)) }
                 .sortedWith { a, b -> naturalCompare(a.artist, b.artist) }
             val result = ArrayList<Album>(albums.size)
             var start = 0
@@ -193,7 +204,7 @@ data class Album(
                 // one run: apart, each spelling had its own row of years.
                 while (end < keyed.size && naturalCompare(keyed[end].artist, keyed[start].artist, exact = false) == 0) end++
                 val run = keyed.subList(start, end)
-                val numbers = seriesNumbers(run.map { it.title }) ?: List(run.size) { null }
+                val numbers = seriesNumbers(run.map { it.title.text }) ?: List(run.size) { null }
                 val byYear = Comparator<Keyed> { a, b ->
                     val y = (a.album.year ?: Int.MAX_VALUE).compareTo(b.album.year ?: Int.MAX_VALUE)
                     if (y != 0) y else naturalCompare(a.title, b.title).takeIf { it != 0 }
@@ -310,7 +321,7 @@ data class Album(
         }
 
         private fun agreed(common: String, names: List<String>): Boolean =
-            names.count { looseKey(it) == looseKey(common) } * 3 >= names.size * 2
+            looseKey(common).let { key -> names.count { it == common || looseKey(it) == key } } * 3 >= names.size * 2
 
         /** The name as it sorts: a leading "The " goes to the back, so
          *  The Beatles file under B. Only "The": "A Tribe Called Quest"
@@ -390,17 +401,27 @@ data class Album(
             return if (digits.isEmpty() || digits.length > 4) 1 else digits.toInt()
         }
 
-        private fun trackOrder(folder: String) = Comparator<Track> { a, b ->
-            val byDisc = discNumber(a, folder).compareTo(discNumber(b, folder))
-            if (byDisc != 0) return@Comparator byDisc
-            // Same disc, different subfolders (no number to tell them apart):
-            // one folder after the other, not interleaved.
-            val fa = Paths.parent(a.path)
-            val fb = Paths.parent(b.path)
-            if (fa != fb) return@Comparator naturalCompare(fa, fb)
-            val byTrack = (a.trackNumber ?: Int.MAX_VALUE).compareTo(b.trackNumber ?: Int.MAX_VALUE)
-            if (byTrack != 0) return@Comparator byTrack
-            naturalCompare(a.title, b.title)
+        /** The album's tracks in playing order. A track's disc and
+         *  folder are worked out once, not at every comparison. */
+        private fun inOrder(tracks: List<Track>, folder: String): List<Track> {
+            class Placed(val track: Track, val disc: Int, val folder: String)
+            val discs = HashMap<String, Int>()
+            val placed = tracks.map { track ->
+                val parent = Paths.parent(track.path)
+                // Without a disc tag the disc comes from the folder alone.
+                val disc = track.discNumber ?: discs.getOrPut(parent) { discNumber(track, folder) }
+                Placed(track, disc, parent)
+            }
+            return placed.sortedWith { a, b ->
+                val byDisc = a.disc.compareTo(b.disc)
+                if (byDisc != 0) return@sortedWith byDisc
+                // Same disc, different subfolders (no number to tell them apart):
+                // one folder after the other, not interleaved.
+                if (a.folder != b.folder) return@sortedWith naturalCompare(a.folder, b.folder)
+                val byTrack = (a.track.trackNumber ?: Int.MAX_VALUE).compareTo(b.track.trackNumber ?: Int.MAX_VALUE)
+                if (byTrack != 0) return@sortedWith byTrack
+                naturalCompare(a.track.title, b.track.title)
+            }.map { it.track }
         }
     }
 }

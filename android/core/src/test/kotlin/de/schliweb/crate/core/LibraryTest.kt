@@ -80,8 +80,8 @@ class LibraryTest {
         // composer or sort fields.
         val store = JsonLibraryStore(storeFile)
         val written = storeFile.readText()
-        assertTrue("\"version\": ${LibrarySnapshot.CURRENT_VERSION}" in written, written.take(200))
-        storeFile.writeText(written.replace(Regex("\"version\": ${LibrarySnapshot.CURRENT_VERSION},?\\s*"), ""))
+        assertTrue(Regex("\"version\": ?${LibrarySnapshot.CURRENT_VERSION}\\b") in written, written.take(200))
+        storeFile.writeText(written.replace(Regex("\"version\": ?${LibrarySnapshot.CURRENT_VERSION},?\\s*"), ""))
         assertFalse("version" in storeFile.readText())
         assertEquals(1, store.load()!!.version)
 
@@ -97,6 +97,29 @@ class LibraryTest {
         reader.reads.clear()
         assertEquals(Library.RescanSummary(unchanged = 2), reopened.rescan())
         assertTrue(reader.reads.isEmpty())
+    }
+
+    /** The library outlives the screen: coming back reads and groups
+     *  nothing again, and a change groups anew. */
+    @Test
+    fun loadsAndGroupsOncePerValue() = runTest {
+        dir.file("music/a.mp3")
+        library.addFolder(folder)
+        var loads = 0
+        val store = JsonLibraryStore(storeFile)
+        val counting = object : LibraryStore by store {
+            override fun load(): LibrarySnapshot? = store.load().also { loads++ }
+        }
+        val reopened = Library(counting, reader, LocalFileSource(), concurrency = 2)
+        reopened.load()
+        val albums = reopened.albums
+        reopened.load()
+        assertEquals(1, loads)
+        assertTrue(albums === reopened.albums)
+
+        dir.file("music/b.mp3")
+        reopened.rescan()
+        assertEquals(2, reopened.albums.sumOf { it.tracks.size })
     }
 
     /** A watched folder that cannot be listed (a card unplugged) is
@@ -126,7 +149,7 @@ class LibraryTest {
         library.addFolder(folder)
         library.addFolder(LocalFileSource.folder(other))
         val written = storeFile.readText()
-        storeFile.writeText(written.replace(Regex("\"version\": ${LibrarySnapshot.CURRENT_VERSION},?\\s*"), ""))
+        storeFile.writeText(written.replace(Regex("\"version\": ?${LibrarySnapshot.CURRENT_VERSION},?\\s*"), ""))
         val moved = File(dir.dir, "music-away")
         assertTrue(music.renameTo(moved))
 

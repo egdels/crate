@@ -141,6 +141,9 @@ class ArtworkCache(val directory: File, private val reader: ArtworkReader) {
      *  resolve an artwork URI back to the album. */
     private val albumsByKey = ConcurrentHashMap<String, Album>()
 
+    /** The thumbnail if this process has it in memory already. */
+    fun cached(album: Album): Bitmap? = memory.get(album.id)
+
     /** The album's thumbnail, or null when none of its files carries one.
      *  Concurrent callers for the same album share one lookup. */
     suspend fun thumbnail(album: Album): Bitmap? {

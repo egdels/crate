@@ -87,18 +87,38 @@ class Library(
      *  again in full on the next rescan. */
     private val reread = HashSet<String>()
 
+    /** Whether [load] has been through: what is in memory is the newest
+     *  from then on. */
+    private var isLoaded = false
+
     /** Restores the last saved state. Nothing saved yet means an empty
-     *  library, not an error. */
+     *  library, not an error. Once per process: the app's screen comes
+     *  and goes while the library stays, and each return read and parsed
+     *  the whole index again. */
     suspend fun load() = lock.withLock {
+        if (isLoaded) return@withLock
         val snapshot = store.load() ?: return@withLock
         folders = snapshot.folders
         tracks = snapshot.tracks.sortedBy { it.path }
         needsRescan = snapshot.version < LibrarySnapshot.CURRENT_VERSION
         loadedVersion = snapshot.version
         reread.clear()
+        isLoaded = true
     }
 
-    val albums: List<Album> get() = Album.group(tracks, folders.map { it.path })
+    private class Grouped(val tracks: List<Track>, val folders: List<Folder>, val albums: List<Album>)
+
+    @Volatile
+    private var grouped: Grouped? = null
+
+    /** Grouped once per [tracks] and [folders] value. */
+    val albums: List<Album>
+        get() {
+            val tracks = tracks
+            val folders = folders
+            grouped?.let { if (it.tracks === tracks && it.folders === folders) return it.albums }
+            return Album.group(tracks, folders.map { it.path }).also { grouped = Grouped(tracks, folders, it) }
+        }
 
     /** By path, through an index built once per [tracks] value: the
      *  view model and the service look up every queue entry on each

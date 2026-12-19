@@ -1,0 +1,1 @@
+- With a large library the albums appear much sooner when you open the app, and at once when you return to it while it is still in memory.

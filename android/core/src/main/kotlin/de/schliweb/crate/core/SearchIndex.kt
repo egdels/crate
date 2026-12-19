@@ -7,7 +7,9 @@ package de.schliweb.crate.core
  * [SearchQuery] over a whole library, with every field folded once when
  * the index is built instead of once per keystroke: folding (NFD plus a
  * regex) is what made typing lag with 13,000 tracks. Same results as
- * filtering with [SearchQuery.matches].
+ * filtering with [SearchQuery.matches]. The folding waits for the first
+ * search: an empty one needs none of it, and the grid waited for it at
+ * every start.
  */
 class SearchIndex(val albums: List<Album>) {
     /** Every track in album order. */
@@ -15,16 +17,16 @@ class SearchIndex(val albums: List<Album>) {
 
     // The folded fields of one item joined by newlines: a word never
     // contains whitespace, so it cannot match across two fields.
-    private val albumTexts: List<String> = albums.map { album ->
-        SearchQuery.fields(album).joinToString("\n") { it.foldedForSearch() }
+    private val albumTexts: List<String> by lazy {
+        albums.map { album -> SearchQuery.fields(album).joinToString("\n") { it.foldedForSearch() } }
     }
-    private val trackTexts: List<String> = tracks.map { track ->
-        SearchQuery.fields(track).joinToString("\n") { it.foldedForSearch() }
+    private val trackTexts: List<String> by lazy {
+        tracks.map { track -> SearchQuery.fields(track).joinToString("\n") { it.foldedForSearch() } }
     }
     /** The folded artist fields alone, for the artist view. */
-    private val albumArtists: List<String> = albums.map { it.artist.foldedForSearch() }
-    private val trackArtists: List<String> = tracks.map { track ->
-        SearchQuery.artistFields(track).joinToString("\n") { it.foldedForSearch() }
+    private val albumArtists: List<String> by lazy { albums.map { it.artist.foldedForSearch() } }
+    private val trackArtists: List<String> by lazy {
+        tracks.map { track -> SearchQuery.artistFields(track).joinToString("\n") { it.foldedForSearch() } }
     }
 
     data class Result(val albums: List<Album>, val tracks: List<Track>)

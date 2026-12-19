@@ -637,7 +637,7 @@ private fun initials(title: String): String =
 /** Square cover, or the placeholder text while there is none. */
 @Composable
 private fun Artwork(model: PlayerViewModel, album: Album, placeholder: String = "") {
-    val image by produceState<Bitmap?>(null, album.id) { value = model.artwork(album) }
+    val image by produceState(model.cachedArtwork(album), album.id) { value = model.artwork(album) }
     ArtworkImage(image, placeholder)
 }
 

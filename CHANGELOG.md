@@ -7,6 +7,16 @@ version's section from this file as the GitHub release notes.
 
 ## [Unreleased]
 
+## [0.20.2] - 2026-12-19
+
+### Fixed
+
+- Android: with a large library the grid took seconds to appear when
+  the app was opened. Grouping the albums takes about a sixth of the
+  time, and a return to the app while it is still in memory reads
+  nothing again.
+- Android: a cover already in memory shows with its tile at once.
+
 ## [0.20.1] - 2026-12-18
 
 A release of repairs: the whole code was reviewed, the older parts for

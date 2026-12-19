@@ -74,7 +74,7 @@ Android, from `android/` (needs JDK 17+, Android SDK with platform 37;
 `ANDROID_HOME` is set on this machine, Gradle 9.7 via the wrapper):
 
 ```sh
-./gradlew :core:test             # 183 JVM tests, ~2 s
+./gradlew :core:test             # 184 JVM tests, ~2 s
 CRATE_MUSIC_DIRS=~/Music/Music/Media.localized ./gradlew :core:test --tests '*TagParserTest*' -i
                                  # also runs the MP3/MP4 parsers over real files (colon-separated dirs)
 ./gradlew :app:testDebugUnitTest # 12 JVM tests in the app module (GainProcessor, also through Media3's pipeline), ~10 s
@@ -1630,10 +1630,30 @@ the VM takes no keys over ssh).
 Lesson: a pattern over a tool's output is tried against the tool at
 the version that will run it, or written to need as little as it can.
 
+Start with a large library (Android, 2026-12-19, reported on a Samsung
+A16 with some 19,800 tracks, 0.20.1): nothing but an empty screen until
+the index is read and grouped, 2.1 s there (read 521 ms, grouped
+1545 ms, the "load:" line in the log), and the process had been killed
+in the background, so every return cost it. Not the covers: the first
+two came 0.2 s later, under 10 ms each from the thumbnails. Now:
+`Album.group` works folder and title keys out once per value, `agreed`
+folds the common name once, sorts fold each name once (`SortName`),
+`SearchIndex` folds at the first search, `Library` loads and groups once
+per process (a closed and reopened screen had read it all again), the
+index is written without indentation and read in one go (`readUtf8`).
+Emulator, 23,768 tracks, release builds signed with the debug key,
+alternating, cold: grouped 360-430 -> 54-66 ms, read about the same
+(150 ms); reopened with the process alive 830 -> 100 ms (debug build).
+Parity on that index the same. Not measured on the Samsung: a probe
+would need its folder picked and scanned there. Seen in its log and left
+alone: 2.5 s of garbage collection after the grid is up, probably
+`loudness.json` being parsed. Debug builds exaggerate (they measured 0.9 s
+for the read), so start times are taken from release builds.
+
 **Open, in no fixed order:**
 
 1. Released: v0.1.0 (DMG only), v0.2.0 (DMG + signed APK), v0.3.0 to
-   v0.20.1 (DMG + APK + AAB; from 0.17.0 the Linux packages too; no 0.20.0, see the third review) are published at github.com/egdels/crate,
+   v0.20.2 (DMG + APK + AAB; from 0.17.0 the Linux packages too; no 0.20.0, see the third review) are published at github.com/egdels/crate,
    built by `release.yml`. 0.6.0 to 0.6.2 (all 2026-10-14) are
    withdrawn: Android could not play untagged files (0.6.0, 0.6.1) and
    the Mac DMG crashed on Now Playing (all three); 0.6.3 was the first
