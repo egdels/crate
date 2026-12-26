@@ -178,7 +178,10 @@ class PlaybackService : MediaSessionService() {
                 }
                 // Items moved: the loop message points at an index.
                 applyPractice(player, force = true)
-                if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) savePlayback(player)
+                if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
+                    queueIds = null
+                    savePlayback(player)
+                }
             }
 
             override fun onShuffleModeEnabledChanged(enabled: Boolean) {
@@ -306,15 +309,30 @@ class PlaybackService : MediaSessionService() {
             .send()
     }
 
+    private class QueueIds(val ids: List<String>, val asAlbum: Boolean)
+
+    /** The playlist's ids as last read off it; null once it changed. */
+    private var queueIds: QueueIds? = null
+
     /** Where playback stands, as the next launch finds it. */
     private fun playbackState(player: Player): PlaybackState? {
         val count = player.mediaItemCount
         val index = player.currentMediaItemIndex
         if (count == 0 || index !in 0 until count) return null
-        val items = (0 until count).map { player.getMediaItemAt(it) }
+        // The ids are read off the playlist when it has changed, not for
+        // every save: with All Tracks queued, each ten seconds of playback
+        // copied some twenty thousand items on the main thread, and the
+        // store then compared as many ids to learn that nothing had changed.
+        val queue = queueIds?.takeIf { it.ids.size == count } ?: run {
+            val items = (0 until count).map { player.getMediaItemAt(it) }
+            QueueIds(
+                items.map { it.mediaId },
+                items.any { it.mediaMetadata.extras?.getBoolean(KEY_AS_ALBUM) == true },
+            ).also { queueIds = it }
+        }
         return PlaybackState(
-            trackIds = items.map { it.mediaId },
-            asAlbum = items.any { it.mediaMetadata.extras?.getBoolean(KEY_AS_ALBUM) == true },
+            trackIds = queue.ids,
+            asAlbum = queue.asAlbum,
             currentIndex = index,
             position = player.currentPosition.coerceAtLeast(0) / 1000.0,
             isShuffled = player.shuffleModeEnabled,

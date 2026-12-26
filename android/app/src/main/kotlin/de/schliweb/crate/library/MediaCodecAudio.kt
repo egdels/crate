@@ -13,6 +13,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Process
 import androidx.annotation.RequiresApi
 import android.util.Log
 import de.schliweb.crate.core.LoudnessMeter
@@ -414,7 +415,9 @@ object MediaCodecAudio {
         format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, INPUT_BATCH_BYTES)
         format.setInteger(MediaFormat.KEY_BUFFER_BATCH_MAX_OUTPUT_SIZE, OUTPUT_BATCH_BYTES)
         format.setInteger(MediaFormat.KEY_BUFFER_BATCH_THRESHOLD_OUTPUT_SIZE, OUTPUT_BATCH_BYTES / 2)
-        val thread = HandlerThread("loudness-codec")
+        // At the priority of whoever asked: the analysis runs low, and
+        // most of an M4A's work is done on this thread.
+        val thread = HandlerThread("loudness-codec", Process.getThreadPriority(Process.myTid()))
         thread.start()
         try {
             val done = CompletableDeferred<R?>()

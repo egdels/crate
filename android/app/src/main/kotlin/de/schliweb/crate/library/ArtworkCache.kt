@@ -168,6 +168,13 @@ class ArtworkCache(val directory: File, private val reader: ArtworkReader) {
      *  artwork URI for the media session. */
     fun key(album: Album): String = fileName(album).also { albumsByKey[it] = album }
 
+    /** The hash of each album id asked for, worked out once: every
+     *  track queued asks for its album's, and Play on All Tracks hashed
+     *  the same few hundred ids some twenty thousand times. */
+    private val fileNames = ConcurrentHashMap<String, String>()
+
+    private fun fileName(album: Album): String = fileNames.getOrPut(album.id) { Companion.fileName(album) }
+
     suspend fun thumbnail(key: String): Bitmap? = albumsByKey[key]?.let { thumbnail(it) }
 
     /** Drops the "no cover" markers so a rescan can pick up newly tagged
@@ -217,7 +224,16 @@ class ArtworkCache(val directory: File, private val reader: ArtworkReader) {
         /** Album ids carry arbitrary artist and title text; the file name
          *  is a hash of it, so slashes, length and case never matter. */
         fun fileName(album: Album): String =
-            MessageDigest.getInstance("SHA-256").digest(album.id.toByteArray()).joinToString("") { "%02x".format(it) }
+            MessageDigest.getInstance("SHA-256").digest(album.id.toByteArray()).let { digest ->
+                // Not String.format: thirty-two calls of it a key.
+                val text = StringBuilder(digest.size * 2)
+                for (byte in digest) {
+                    text.append(HEX[(byte.toInt() shr 4) and 0xf]).append(HEX[byte.toInt() and 0xf])
+                }
+                text.toString()
+            }
+
+        private const val HEX = "0123456789abcdef"
 
         /** Decodes with subsampling so a large cover never materialises at
          *  full size. */

@@ -4,6 +4,7 @@
 package de.schliweb.crate
 
 import android.app.Application
+import android.os.Process
 import de.schliweb.crate.core.FileRepeatsCache
 import de.schliweb.crate.core.FileWaveformCache
 import de.schliweb.crate.core.JsonBookmarksStore
@@ -23,10 +24,12 @@ import de.schliweb.crate.library.MediaCodecAudio
 import de.schliweb.crate.library.SafFileSource
 import de.schliweb.crate.library.SafLyricsSource
 import java.io.File
+import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -77,9 +80,34 @@ class CrateApplication : Application() {
                 measured?.waveform?.let { runCatching { waveforms.put(track, it) } }
                 measured?.loudness
             },
-            // The meter is CPU work; half the cores, two to four.
-            concurrency = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4),
+            concurrency = analysisSlots(shown = false),
+            dispatcher = analysisDispatcher,
         )
+    }
+
+    /** The meter is CPU work: half the cores, two to four, and two while
+     *  the app is on the screen, where four decoders beside a scrolling
+     *  grid made a small phone slow for the hours a first run takes. */
+    private fun analysisSlots(shown: Boolean): Int =
+        if (shown) 2 else (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
+
+    /** The analysis's own threads, below everything the user waits for
+     *  (the screen, the player, a search) but not so low that the system
+     *  moves them to the small cores: [Process.THREAD_PRIORITY_BACKGROUND]
+     *  and beyond do that. Left alone they run as fast as before. */
+    private val analysisDispatcher by lazy {
+        val count = java.util.concurrent.atomic.AtomicInteger()
+        Executors.newFixedThreadPool(4) { work ->
+            Thread({
+                Process.setThreadPriority(ANALYSIS_PRIORITY)
+                work.run()
+            }, "loudness-${count.incrementAndGet()}").apply { isDaemon = true }
+        }.asCoroutineDispatcher()
+    }
+
+    /** The activity tells when it comes on the screen and leaves it. */
+    fun shown(shown: Boolean) {
+        loudness.concurrency.value = analysisSlots(shown)
     }
 
     /** Outlines of the tracks, made by the loudness analysis on its way
@@ -137,5 +165,10 @@ class CrateApplication : Application() {
 
     val artwork: ArtworkCache by lazy {
         ArtworkCache(File(cacheDir, "artwork"), AndroidArtworkReader(this))
+    }
+
+    private companion object {
+        /** One step short of [Process.THREAD_PRIORITY_BACKGROUND]. */
+        const val ANALYSIS_PRIORITY = Process.THREAD_PRIORITY_BACKGROUND - 1
     }
 }

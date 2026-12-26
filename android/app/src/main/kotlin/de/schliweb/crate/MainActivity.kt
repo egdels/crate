@@ -33,6 +33,16 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && !fromHistory) handle(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        (application as CrateApplication).shown(true)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        (application as CrateApplication).shown(false)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)

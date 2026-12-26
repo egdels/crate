@@ -127,6 +127,105 @@ class LoudnessTest {
     }
 
     @Test
+    fun theFileKeepsItsTextAndReadsBinsInAnyOrder() {
+        // The histogram is held as arrays and the file written entry by
+        // entry; what is in the file is what it was before both.
+        val histogram = LoudnessHistogram()
+        histogram.add(1e-3)
+        histogram.add(1e-5)
+        histogram.add(1e-3)
+        assertEquals(2, histogram.binCount)
+        assertEquals(3, histogram.blockCount)
+        val a = makeTrack("a \"1\"").copy(modified = 5)
+        val b = makeTrack("b").copy(modified = 6)
+        val store = JsonLoudnessStore(dir.file("text.json").also { it.delete() })
+        store.save(
+            Loudness()
+                .set(TrackLoudness(-20.5, 0.5, histogram), a)
+                .set(TrackLoudness(null, 0.0, LoudnessHistogram()), b),
+        )
+        val text = store.file.readText()
+        fun id(track: Track) = track.id.replace("\"", "\\\"")
+        assertEquals(
+            "{\"version\":1,\"entries\":{" +
+                "\"${id(a)}\":{\"modified\":5,\"measurement\":{\"loudness\":-20.5,\"peak\":0.5," +
+                "\"histogram\":[[19,1,1.0E-5],[39,2,0.002]]}}," +
+                "\"${id(b)}\":{\"modified\":6,\"measurement\":{\"loudness\":null,\"peak\":0.0,\"histogram\":[]}}" +
+                "}}",
+            text,
+        )
+        val loaded = store.load()!!
+        assertEquals(histogram.integratedLoudness, loaded.measurement(a)!!.histogram.integratedLoudness)
+        assertEquals(0, loaded.measurement(b)!!.histogram.blockCount)
+
+        // An older file lists the bins as a map gave them out.
+        store.file.writeText(text.replace("[[19,1,1.0E-5],[39,2,0.002]]", "[[39,2,0.002],[19,1,1.0E-5]]"))
+        val unordered = store.load()!!.measurement(a)!!.histogram
+        assertEquals(histogram.integratedLoudness, unordered.integratedLoudness)
+        assertEquals(3, unordered.blockCount)
+
+        // A bin that is none makes the file unreadable, not a wrong gain.
+        store.file.writeText(text.replace("[19,1,1.0E-5]", "[190,1,1.0E-5]"))
+        assertTrue(runCatching { store.load() }.isFailure)
+    }
+
+    @Test
+    fun aHistogramGrowsBothWaysAndMergesBinByBin() {
+        val up = LoudnessHistogram()
+        val down = LoudnessHistogram()
+        val powers = listOf(1e-6, 1e-4, 1e-2, 1e-3, 1e-5)
+        for (power in powers) up.add(power)
+        for (power in powers.reversed()) down.add(power)
+        assertEquals(5, up.binCount)
+        assertEquals(up.integratedLoudness, down.integratedLoudness)
+        // Below the absolute gate: not a block.
+        up.add(1e-8)
+        assertEquals(5, up.blockCount)
+
+        val whole = LoudnessHistogram()
+        val low = LoudnessHistogram()
+        val high = LoudnessHistogram()
+        for (power in powers) { whole.add(power); (if (power < 1e-4) low else high).add(power) }
+        val merged = LoudnessHistogram()
+        merged.merge(high)
+        merged.merge(low)
+        assertEquals(whole.blockCount, merged.blockCount)
+        assertEquals(whole.binCount, merged.binCount)
+        assertEquals(whole.integratedLoudness, merged.integratedLoudness)
+        // A copy is its own: the meter goes on adding to the original.
+        val copy = whole.copy()
+        whole.add(1e-2)
+        assertEquals(5, copy.blockCount)
+    }
+
+    @Test
+    fun theNumberOfFilesAtOnceFollowsDuringARun() = runBlocking {
+        val store = JsonLoudnessStore(dir.file("slots.json").also { it.delete() })
+        val busy = java.util.concurrent.atomic.AtomicInteger()
+        val most = java.util.concurrent.atomic.AtomicInteger()
+        val analyzer = LoudnessAnalyzer(store, measure = {
+            most.accumulateAndGet(busy.incrementAndGet(), ::maxOf)
+            delay(15)
+            busy.decrementAndGet()
+            TrackLoudness(-20.0, 0.1, LoudnessHistogram())
+        }, concurrency = 1)
+        val tracks = (0 until 60).map { makeTrack("n$it") }
+        val job = launch { analyzer.run(tracks) { _, _ -> } }
+        delay(120)
+        assertEquals(1, most.get())
+        analyzer.concurrency.value = 3
+        delay(150)
+        assertEquals(3, most.get())
+        analyzer.concurrency.value = 1
+        // What was under way is finished; nothing new beside it.
+        delay(60)
+        most.set(0)
+        job.join()
+        assertTrue(most.get() <= 1, "${most.get()} at once after going back to one")
+        assertEquals(60, store.load()!!.size)
+    }
+
+    @Test
     fun runMeasuresWhatIsPendingAndStopsWhenCancelled() = runBlocking {
         val tracks = (0 until 25).map { makeTrack("t$it") }
         val tagged = makeTrack("tagged").copy(albumGain = 0.0)

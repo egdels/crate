@@ -7,6 +7,21 @@ version's section from this file as the GitHub release notes.
 
 ## [Unreleased]
 
+## [0.20.3] - 2026-12-26
+
+### Changed
+
+- Android: with a large library a tap on Play no longer goes through
+  the whole library first, and Play on All Tracks no longer holds the
+  screen while the queue is made. What is up next is worked out only
+  while its sheet is open.
+- Android: the measured loudness takes a fraction of the memory it
+  took, and reading it at the start makes far less work for the memory
+  management. The file's format is unchanged.
+- Android: the loudness analysis runs below everything on the screen,
+  and with two files at once instead of up to four while the app is
+  shown; with the app in the background it runs as before.
+
 ## [0.20.2] - 2026-12-19
 
 ### Fixed

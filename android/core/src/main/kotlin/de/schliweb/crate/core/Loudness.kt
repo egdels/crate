@@ -8,12 +8,17 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.builtins.DoubleArraySerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -23,8 +28,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.double
-import kotlinx.serialization.json.int
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.log10
@@ -197,32 +200,58 @@ internal class KFilter(fs: Double) {
  *  see the Swift twin for why 1 LU. Encoded as [index, count, power]
  *  triples. */
 @Serializable(with = LoudnessHistogram.Companion::class)
-class LoudnessHistogram(bins: Map<Int, Bin> = emptyMap()) {
-    data class Bin(var count: Int, var power: Double)
+class LoudnessHistogram private constructor(
+    /** The bin the arrays start at. */
+    private var first: Int,
+    private var counts: IntArray,
+    private var powers: DoubleArray,
+) {
+    // Two arrays over the span of bins in use, not a map of objects: a
+    // large library keeps a million bins for as long as the app runs
+    // (some fifty a track), and as a map entry, a boxed key and a bin
+    // object each they were sixty megabytes that every collection of
+    // garbage had to walk.
+    constructor() : this(0, NO_COUNTS, NO_POWERS)
 
-    private val bins: MutableMap<Int, Bin> = bins.mapValues { Bin(it.value.count, it.value.power) }.toMutableMap()
+    val blockCount: Int get() = counts.sum()
+    val binCount: Int get() = counts.count { it > 0 }
 
-    val blockCount: Int get() = bins.values.sumOf { it.count }
-    val binCount: Int get() = bins.size
+    fun copy(): LoudnessHistogram = LoudnessHistogram(first, counts.copyOf(), powers.copyOf())
 
-    fun copy(): LoudnessHistogram = LoudnessHistogram(bins)
+    /** Where the bin [index] is in the arrays, which grow to hold it. */
+    private fun slot(index: Int): Int {
+        if (counts.isEmpty()) {
+            first = index
+            counts = IntArray(1)
+            powers = DoubleArray(1)
+            return 0
+        }
+        val last = first + counts.size - 1
+        if (index in first..last) return index - first
+        val from = minOf(first, index)
+        val size = maxOf(last, index) - from + 1
+        counts = counts.copyInto(IntArray(size), first - from)
+        powers = powers.copyInto(DoubleArray(size), first - from)
+        first = from
+        return index - from
+    }
 
     /** Drops the block below the absolute gate; keeps the rest. */
     fun add(power: Double) {
         if (power <= 0) return
         val loudness = loudnessOf(power)
         if (loudness < LOWEST) return
-        val index = minOf(BIN_COUNT - 1, ((loudness - LOWEST) / BIN_WIDTH).toInt())
-        val bin = bins.getOrPut(index) { Bin(0, 0.0) }
-        bin.count += 1
-        bin.power += power
+        val at = slot(minOf(BIN_COUNT - 1, ((loudness - LOWEST) / BIN_WIDTH).toInt()))
+        counts[at] += 1
+        powers[at] += power
     }
 
     fun merge(other: LoudnessHistogram) {
-        for ((index, bin) in other.bins) {
-            val mine = bins.getOrPut(index) { Bin(0, 0.0) }
-            mine.count += bin.count
-            mine.power += bin.power
+        for (i in other.counts.indices) {
+            if (other.counts[i] == 0) continue
+            val at = slot(other.first + i)
+            counts[at] += other.counts[i]
+            powers[at] += other.powers[i]
         }
     }
 
@@ -231,13 +260,16 @@ class LoudnessHistogram(bins: Map<Int, Bin> = emptyMap()) {
         get() {
             var count = 0
             var power = 0.0
-            for (bin in bins.values) { count += bin.count; power += bin.power }
+            for (i in counts.indices) { count += counts[i]; power += powers[i] }
             if (count == 0) return null
             val threshold = loudnessOf(power / count) - 10
             var gatedCount = 0
             var gatedPower = 0.0
-            for ((index, bin) in bins) {
-                if (LOWEST + (index + 0.5) * BIN_WIDTH >= threshold) { gatedCount += bin.count; gatedPower += bin.power }
+            for (i in counts.indices) {
+                if (counts[i] > 0 && LOWEST + (first + i + 0.5) * BIN_WIDTH >= threshold) {
+                    gatedCount += counts[i]
+                    gatedPower += powers[i]
+                }
             }
             if (gatedCount == 0) return null
             return loudnessOf(gatedPower / gatedCount)
@@ -248,29 +280,52 @@ class LoudnessHistogram(bins: Map<Int, Bin> = emptyMap()) {
         const val BIN_WIDTH = 1.0
         const val BIN_COUNT = 80
         private val FOUR_DIGITS = java.math.MathContext(4)
+        private val NO_COUNTS = IntArray(0)
+        private val NO_POWERS = DoubleArray(0)
 
         fun loudnessOf(power: Double): Double = -0.691 + 10 * log10(power)
 
         private val delegate = ListSerializer(JsonElement.serializer())
+        /** What is read: each triple as three numbers. As JSON elements
+         *  every bin was an array, a list and three literals with their
+         *  text, fifteen million objects for a large library at each
+         *  start of the app. */
+        private val triples = ListSerializer(DoubleArraySerializer())
         override val descriptor: SerialDescriptor = delegate.descriptor
 
         override fun serialize(encoder: Encoder, value: LoudnessHistogram) {
-            val triples = value.bins.entries.sortedBy { it.key }.map { (index, bin) ->
+            val written = ArrayList<JsonElement>(value.counts.size)
+            for (i in value.counts.indices) {
+                if (value.counts[i] == 0) continue
                 // Four significant digits: hundredths of a dB. Not with
                 // String.format: a large library has a million bins, and
                 // the file is written again and again during the analysis.
-                JsonArray(listOf(JsonPrimitive(index), JsonPrimitive(bin.count), JsonPrimitive(java.math.BigDecimal(bin.power).round(FOUR_DIGITS).toDouble())))
+                val power = java.math.BigDecimal(value.powers[i]).round(FOUR_DIGITS).toDouble()
+                written.add(JsonArray(listOf(JsonPrimitive(value.first + i), JsonPrimitive(value.counts[i]), JsonPrimitive(power))))
             }
-            encoder.encodeSerializableValue(delegate, triples)
+            encoder.encodeSerializableValue(delegate, written)
         }
 
         override fun deserialize(decoder: Decoder): LoudnessHistogram {
-            val bins = HashMap<Int, Bin>()
-            for (element in decoder.decodeSerializableValue(delegate)) {
-                val triple = element as JsonArray
-                bins[(triple[0] as JsonPrimitive).int] = Bin((triple[1] as JsonPrimitive).int, (triple[2] as JsonPrimitive).double)
+            val read = decoder.decodeSerializableValue(triples)
+            if (read.isEmpty()) return LoudnessHistogram()
+            var from = Int.MAX_VALUE
+            var to = Int.MIN_VALUE
+            for (triple in read) {
+                if (triple.size != 3) throw SerializationException("a histogram bin of ${triple.size} numbers")
+                val index = triple[0].toInt()
+                if (index !in 0 until BIN_COUNT) throw SerializationException("a histogram bin at $index")
+                from = minOf(from, index)
+                to = maxOf(to, index)
             }
-            return LoudnessHistogram(bins)
+            val counts = IntArray(to - from + 1)
+            val powers = DoubleArray(to - from + 1)
+            for (triple in read) {
+                val at = triple[0].toInt() - from
+                counts[at] += triple[1].toInt()
+                powers[at] += triple[2]
+            }
+            return LoudnessHistogram(from, counts, powers)
         }
     }
 }
@@ -316,6 +371,14 @@ data class Loudness(val entries: Map<String, Entry> = emptyMap()) {
     fun set(measurement: TrackLoudness, track: Track): Loudness =
         Loudness(entries + (track.id to Entry(track.modified, measurement)))
 
+    /** Several at once: one copy of the map for all of them. */
+    fun setAll(measured: List<Pair<Track, TrackLoudness>>): Loudness {
+        if (measured.isEmpty()) return this
+        val all = LinkedHashMap(entries)
+        for ((track, measurement) in measured) all[track.id] = Entry(track.modified, measurement)
+        return Loudness(all)
+    }
+
     fun trackGain(track: Track): Double? = measurement(track)?.gain
 
     /** The gain for the tracks played as one record; null unless every
@@ -356,7 +419,21 @@ class JsonLoudnessStore(val file: File) : LoudnessStore {
     override fun save(loudness: Loudness) {
         file.parentFile?.mkdirs()
         val temp = File(file.path + ".tmp")
-        temp.writeText(json.encodeToString(FileContents.serializer(), FileContents(entries = loudness.entries)))
+        // Entry by entry, the text the serializer makes of the whole: as
+        // one string a large library's file was twenty megabytes of text
+        // and as many of bytes, held at once, at every save of a run.
+        temp.bufferedWriter().use { out ->
+            out.write("{\"version\":$CURRENT_VERSION,\"entries\":{")
+            var first = true
+            for ((id, entry) in loudness.entries) {
+                if (!first) out.write(",")
+                first = false
+                out.write(json.encodeToString(String.serializer(), id))
+                out.write(":")
+                out.write(json.encodeToString(Loudness.Entry.serializer(), entry))
+            }
+            out.write("}}")
+        }
         if (!temp.renameTo(file)) {
             file.delete()
             if (!temp.renameTo(file)) throw java.io.IOException("could not replace ${file.path}")
@@ -380,7 +457,7 @@ class JsonLoudnessStore(val file: File) : LoudnessStore {
 class LoudnessAnalyzer(
     private val store: LoudnessStore,
     private val measure: suspend (Track) -> TrackLoudness?,
-    private val concurrency: Int = 2,
+    concurrency: Int = 2,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val minTimeoutMillis: Long = 120_000,
     /** The least time between two saves during a run. Every save writes
@@ -391,6 +468,10 @@ class LoudnessAnalyzer(
     private val saveIntervalMillis: Long = 30_000,
 ) {
     data class Progress(val done: Int, val total: Int)
+
+    /** How many files are measured at once. May change during a run: a
+     *  file under way is finished, the next one waits for its turn. */
+    val concurrency = MutableStateFlow(concurrency)
 
     @Volatile
     var loudness = Loudness()
@@ -436,19 +517,39 @@ class LoudnessAnalyzer(
         var done = before
         var unsaved = 0
         var saved = 0L
+        var interval = saveIntervalMillis
+        // Results not yet in [loudness]: each one alone copied the whole
+        // map, a library's worth of entries for every file measured.
+        val fresh = ArrayList<Pair<Track, TrackLoudness>>()
+        fun merge() {
+            loudness = loudness.setAll(fresh)
+            fresh.clear()
+        }
+        // A save costs what the library's size makes it cost; the pause
+        // after it is twenty times that at least, so that writing stays
+        // a twentieth of the run however large the file has grown.
+        fun save() {
+            merge()
+            val started = System.nanoTime()
+            runCatching { store.save(loudness) }
+            saved = System.nanoTime() / 1_000_000
+            interval = max(saveIntervalMillis, 20 * (saved - started / 1_000_000))
+            unsaved = 0
+        }
         try {
             withContext(dispatcher) {
                 coroutineScope {
                     val results = Channel<Pair<Track, Outcome>>(Channel.UNLIMITED)
-                    val semaphore = Semaphore(concurrency)
+                    val running = MutableStateFlow(0)
                     launch {
                         for (track in pending) {
-                            semaphore.acquire()
+                            running.combine(concurrency) { busy, most -> busy < most.coerceAtLeast(1) }.first { it }
+                            running.update { it + 1 }
                             launch {
                                 try {
                                     results.send(track to measureOutcome(track))
                                 } finally {
-                                    semaphore.release()
+                                    running.update { it - 1 }
                                 }
                             }
                         }
@@ -456,16 +557,18 @@ class LoudnessAnalyzer(
                     repeat(pending.size) {
                         val (track, outcome) = results.receive()
                         when (outcome) {
-                            is Outcome.Measured -> { loudness = loudness.set(outcome.loudness, track); unsaved++ }
+                            is Outcome.Measured -> {
+                                fresh += track to outcome.loudness
+                                unsaved++
+                                if (fresh.size >= MERGED_AT) merge()
+                            }
                             Outcome.Unmeasurable -> unmeasurable[track.id] = track.modified
                             Outcome.TimedOut -> Unit
                         }
                         done++
                         val now = System.nanoTime() / 1_000_000
-                        if (unsaved >= 10 && (saved == 0L || now - saved >= saveIntervalMillis)) {
-                            runCatching { store.save(loudness) }
-                            saved = System.nanoTime() / 1_000_000
-                            unsaved = 0
+                        if (unsaved >= 10 && (saved == 0L || now - saved >= interval)) {
+                            save()
                             progress(Progress(done, total), loudness)
                         } else {
                             progress(Progress(done, total), null)
@@ -474,12 +577,19 @@ class LoudnessAnalyzer(
                 }
             }
         } catch (e: CancellationException) {
+            merge()
             if (unsaved > 0) runCatching { store.save(loudness) }
             throw e
         }
+        merge()
         if (unsaved > 0) runCatching { store.save(loudness) }
         progress(Progress(done, total), loudness)
         return loudness
+    }
+
+    private companion object {
+        /** Results gathered before they go into [loudness] together. */
+        const val MERGED_AT = 16
     }
 
     private sealed interface Outcome {

@@ -170,6 +170,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
      *  entry; the same track can be queued twice. */
     var upcoming by mutableStateOf<List<QueueEntry>>(emptyList())
         private set
+    /** Whether the Up Next sheet is open: only then is [upcoming] kept.
+     *  Kept always, every event of the player walked the whole queue,
+     *  which is the library after Play on All Tracks. */
+    var upNextShown = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!value) {
+                upcoming = emptyList()
+            } else {
+                controllerReady.takeIf { it.isCompleted }?.let { viewModelScope.launch { updateUpcoming(it.await()) } }
+            }
+        }
 
     data class QueueEntry(val index: Int, val track: Track)
 
@@ -652,6 +665,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
      *  shuffle order included, once through to the end (repeat does not
      *  make the list longer). */
     private fun updateUpcoming(controller: MediaController) {
+        if (!upNextShown) return
         val timeline = controller.currentTimeline
         if (timeline.isEmpty || controller.currentMediaItem == null) {
             upcoming = emptyList()
@@ -662,9 +676,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         while (true) {
             index = timeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, controller.shuffleModeEnabled)
             if (index == C.INDEX_UNSET) break
-            val id = controller.getMediaItemAt(index).mediaId
             val item = controller.getMediaItemAt(index)
-            val track = queued[id] ?: library.track(id) ?: stranger(item)
+            val track = queued[item.mediaId] ?: library.track(item.mediaId) ?: stranger(item)
             entries += QueueEntry(index, track)
         }
         upcoming = entries
@@ -838,6 +851,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch { block(controllerReady.await()) }
     }
 
+    /** The last change to the queue that was asked for; see [queueing]. */
+    private var queueWork: Job? = null
+
+    /** Makes the media items for [tracks] off the main thread and hands
+     *  them to [block] on it, one request after the other in the order
+     *  they were made: Play Next and then Play Last must arrive so, and
+     *  a long list must not hold up the screen while its items are made. */
+    private fun queueing(tracks: List<Track>, asAlbum: Boolean, block: (MediaController, List<MediaItem>) -> Unit) {
+        val before = queueWork
+        val albums = albums
+        queueWork = viewModelScope.launch {
+            before?.join()
+            val items = withContext(Dispatchers.Default) { mediaItems(app, tracks, albums, asAlbum) }
+            block(controllerReady.await(), items)
+        }
+    }
+
     /** Queues the album and starts at the given track; without one, an
      *  audiobook starts at the file heard last, else at the first. */
     fun play(album: Album, index: Int? = null) {
@@ -850,12 +880,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
      *  for listening to a record as a whole. */
     fun play(tracks: List<Track>, index: Int = 0, asAlbum: Boolean = false) {
         if (tracks.isEmpty()) return
-        val items = mediaItems(app, tracks, albums, asAlbum)
-        queued = tracks.associateBy { it.id }
-        val start = index.coerceIn(0, items.size - 1)
+        val start = index.coerceIn(0, tracks.size - 1)
         // An audiobook goes on where it was left.
         val position = app.bookmarks.current.position(tracks[start]) ?: 0.0
-        withController { controller ->
+        queueing(tracks, asAlbum) { controller, items ->
+            // The list itself answers for its tracks when it is the
+            // library's (All Tracks); a map of its own was twenty
+            // thousand entries made on the main thread at the tap.
+            queued = if (tracks.size > LIBRARY_SIZED) emptyMap() else tracks.associateBy { it.id }
             controller.setMediaItems(items, start, (position * 1000).toLong())
             controller.prepare()
             controller.play()
@@ -875,9 +907,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private fun enqueue(tracks: List<Track>, next: Boolean) {
         if (tracks.isEmpty()) return
         // Tracks from anywhere: each is levelled on its own.
-        val items = mediaItems(app, tracks, albums, asAlbum = false)
-        queued = queued + tracks.associateBy { it.id }
-        withController { controller ->
+        queueing(tracks, asAlbum = false) { controller, items ->
+            queued = queued + tracks.associateBy { it.id }
             when {
                 controller.currentMediaItem == null -> {
                     controller.setMediaItems(items, 0, 0L)
@@ -1032,12 +1063,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val controller = controllerReady.await()
         if (controller.mediaItemCount > 0) return
         val state = withContext(Dispatchers.IO) { runCatching { app.playback.load() }.getOrNull() } ?: return
-        val byId = tracks.associateBy { it.id }
-        if (byId[state.trackIds[state.currentIndex]] == null) return
+        if (library.track(state.trackIds[state.currentIndex]) == null) return
         val restored = ArrayList<Track>(state.trackIds.size)
         var index = 0
         for ((offset, id) in state.trackIds.withIndex()) {
-            val track = byId[id] ?: continue
+            val track = library.track(id) ?: continue
             if (offset == state.currentIndex) index = restored.size
             restored += track
         }
@@ -1045,7 +1075,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         // Something was started while this read the state ("open with" on
         // a cold start): that wins over the last session's queue.
         if (controller.mediaItemCount > 0) return
-        queued = restored.associateBy { it.id }
+        queued = if (restored.size > LIBRARY_SIZED) emptyMap() else restored.associateBy { it.id }
         controller.setMediaItems(items, index, (state.position * 1000).toLong())
         controller.repeatMode = state.repeatMode
         controller.shuffleModeEnabled = state.isShuffled
@@ -1055,6 +1085,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private companion object {
         const val TAG = "Crate"
+        /** From this many tracks on a queue's tracks are looked up in the
+         *  library, not in a map made for the queue. */
+        const val LIBRARY_SIZED = 2000
     }
 
     override fun onCleared() {

@@ -23,8 +23,7 @@ import de.schliweb.crate.core.Track
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 fun mediaItems(app: CrateApplication, tracks: List<Track>, albums: List<Album>, asAlbum: Boolean): List<MediaItem> {
-    val byPath = HashMap<String, Album>()
-    for (album in albums) for (track in album.tracks) byPath[track.id] = album
+    val byPath = albumsByTrack(albums)
     val albumMean = if (asAlbum) ReplayGain.albumMean(tracks) else null
     // The file's ReplayGain tags when it has them, else the measurement
     // (the album's, gated over all its tracks, when every one of them is
@@ -40,6 +39,21 @@ fun mediaItems(app: CrateApplication, tracks: List<Track>, albums: List<Album>, 
         mediaItem(app, track, byPath[track.id], gain, asAlbum)
     }
 }
+
+/** The album of every track, by the track's id, made once for a list
+ *  of albums: made anew for every call, a tap on one track went through
+ *  the whole library first. The list is the library's own, replaced as
+ *  a whole when it changes. */
+private fun albumsByTrack(albums: List<Album>): Map<String, Album> {
+    lastAlbums?.let { (list, map) -> if (list === albums) return map }
+    val map = HashMap<String, Album>()
+    for (album in albums) for (track in album.tracks) map[track.id] = album
+    lastAlbums = albums to map
+    return map
+}
+
+@Volatile
+private var lastAlbums: Pair<List<Album>, Map<String, Album>>? = null
 
 /**
  * The media items of a queue that was written down: with [asAlbum] the

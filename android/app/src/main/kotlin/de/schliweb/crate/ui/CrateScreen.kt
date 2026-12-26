@@ -177,6 +177,8 @@ fun CrateScreen(model: PlayerViewModel) {
         var showingHelp by rememberSaveable { mutableStateOf(false) }
         if (showingHelp) HelpDialog(onDismiss = { showingHelp = false })
         var showingUpNext by rememberSaveable { mutableStateOf(false) }
+        // Also after a rotation, which keeps the sheet and makes a new model.
+        LaunchedEffect(showingUpNext) { model.upNextShown = showingUpNext }
         if (showingUpNext) UpNextSheet(model, onDismiss = { showingUpNext = false })
         var showingLyrics by rememberSaveable { mutableStateOf(false) }
         var showingPractice by rememberSaveable { mutableStateOf(false) }
@@ -238,7 +240,10 @@ fun CrateScreen(model: PlayerViewModel) {
                     PlayerBar(
                         model,
                         onShowAlbum = { if (model.showCurrentAlbum()) searching = false },
-                        onShowUpNext = { showingUpNext = true },
+                        onShowUpNext = {
+                            model.upNextShown = true
+                            showingUpNext = true
+                        },
                         onShowLyrics = { showingLyrics = true },
                         onShowPractice = { showingPractice = true },
                     )

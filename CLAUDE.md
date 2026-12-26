@@ -74,7 +74,7 @@ Android, from `android/` (needs JDK 17+, Android SDK with platform 37;
 `ANDROID_HOME` is set on this machine, Gradle 9.7 via the wrapper):
 
 ```sh
-./gradlew :core:test             # 184 JVM tests, ~2 s
+./gradlew :core:test             # 187 JVM tests, ~2 s
 CRATE_MUSIC_DIRS=~/Music/Music/Media.localized ./gradlew :core:test --tests '*TagParserTest*' -i
                                  # also runs the MP3/MP4 parsers over real files (colon-separated dirs)
 ./gradlew :app:testDebugUnitTest # 12 JVM tests in the app module (GainProcessor, also through Media3's pipeline), ~10 s
@@ -1633,8 +1633,8 @@ the version that will run it, or written to need as little as it can.
 Start with a large library (Android, 2026-12-19, reported on a Samsung
 A16 with some 19,800 tracks, 0.20.1): nothing but an empty screen until
 the index is read and grouped, 2.1 s there (read 521 ms, grouped
-1545 ms, the "load:" line in the log), and the process had been killed
-in the background, so every return cost it. Not the covers: the first
+1545 ms, the "load:" line in the log), after the app had been swiped
+away; a return with the process alive read and grouped it all again. Not the covers: the first
 two came 0.2 s later, under 10 ms each from the thumbnails. Now:
 `Album.group` works folder and title keys out once per value, `agreed`
 folds the common name once, sorts fold each name once (`SortName`),
@@ -1644,16 +1644,66 @@ index is written without indentation and read in one go (`readUtf8`).
 Emulator, 23,768 tracks, release builds signed with the debug key,
 alternating, cold: grouped 360-430 -> 54-66 ms, read about the same
 (150 ms); reopened with the process alive 830 -> 100 ms (debug build).
-Parity on that index the same. Not measured on the Samsung: a probe
-would need its folder picked and scanned there. Seen in its log and left
+Parity on that index the same. On the Samsung, from its log: a cold
+start 2.1 s before and 0.6 s with 0.20.2 (two starts); the old
+version's returns with the process alive were the worst of all, 5.0 to
+6.9 s (read 2.0-2.7 s, grouped 3.0-4.1 s), the new one's 0.07 s. Seen in its log and left
 alone: 2.5 s of garbage collection after the grid is up, probably
 `loudness.json` being parsed. Debug builds exaggerate (they measured 0.9 s
 for the read), so start times are taken from release builds.
 
+Why Crate feels slower than the developer's other Android apps
+(2026-12-26, five agents: build, start, Compose, background work, and
+one measuring on the Pixel_9a emulator; the others are View apps in
+Java). Measured, release builds of all four in turn, Crate with 1,234
+tracks: cold start 153 ms as installed and 101 ms compiled with
+`speed`, the others 146 to 204 and 121 to 163 ms; 1 to 3 ms of main
+thread a frame while scrolling, nothing redrawn when idle, four frames
+a second while playing (the seek row alone). So not Compose and not
+the build: the APK's baseline profile holds the libraries' rules only,
+and compiled against `verify` was 1.5 times a frame's main-thread
+work, far under a frame. A sideloaded install stays at `verify` (the
+earlier note that it compiles with `speed` by itself was wrong; seen
+on the Samsung and the emulator). A debug build starts five times
+slower than the release (543 against 110 ms): never judge speed by
+one. What grows with the library, read from the code and not measured
+at that size (the large index cannot be put into a release build):
+`loudness.json`, the queue, the analysis. Changed for it (0.20.3). A tap on Play: `mediaItems` made a map of
+every track of the library at each call and a SHA-256 with 32
+`String.format` calls for each item's cover key; the map is kept per
+list of albums (`albumsByTrack`), the key per album
+(`ArtworkCache.fileNames`), and the items are made on
+`Dispatchers.Default`, one request after the other (`queueing`: Play
+Next and then Play Last must arrive so). `upcoming` is kept only while
+the Up Next sheet is open (`upNextShown`); the service reads the ids
+off the playlist when it changed, not at every save (`queueIds`).
+`LoudnessHistogram` is two arrays over the span of bins in use (a map
+of bin objects was some 3 KB a track for good) and is read as
+`DoubleArray` triples, not as JSON elements; `JsonLoudnessStore.save`
+writes entry by entry, the same text as before (a test pins it, and it
+passes on the old code); the analyzer gathers sixteen results before
+it copies the map, and the pause after a save is twenty times what the
+save took, thirty seconds at least. The analysis has four threads of
+its own at nice 9, one step short of `THREAD_PRIORITY_BACKGROUND`,
+which would move them to the small cores; `LoudnessAnalyzer.concurrency`
+is a flow, two while the activity is started and half the cores (two
+to four) otherwise (`CrateApplication.shown`). On the emulator (318
+tracks, debug build): play, Up Next with an entry removed and one
+jumped to, `queue.json` and `position.json` after it, restart at the
+place, all files measured again on threads at nice 9. Against the
+unchanged code on the same files: histograms and peaks the same, the
+loudness of 41 of 316 files one last bit off (the bins are summed in
+rising order now, a map's order before). Not seen: any of it at
+20,000 tracks or on a phone, which is where it counts; the Media3
+session still gets the whole queue at every change of the timeline
+(read from its source by two agents), and a queue the size of the
+library stays the heavy case. Lesson: before blaming the toolkit,
+measure the app small; what is fast small and slow large is the data.
+
 **Open, in no fixed order:**
 
 1. Released: v0.1.0 (DMG only), v0.2.0 (DMG + signed APK), v0.3.0 to
-   v0.20.2 (DMG + APK + AAB; from 0.17.0 the Linux packages too; no 0.20.0, see the third review) are published at github.com/egdels/crate,
+   v0.20.3 (DMG + APK + AAB; from 0.17.0 the Linux packages too; no 0.20.0, see the third review) are published at github.com/egdels/crate,
    built by `release.yml`. 0.6.0 to 0.6.2 (all 2026-10-14) are
    withdrawn: Android could not play untagged files (0.6.0, 0.6.1) and
    the Mac DMG crashed on Now Playing (all three); 0.6.3 was the first
