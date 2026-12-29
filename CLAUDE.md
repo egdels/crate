@@ -77,7 +77,7 @@ Android, from `android/` (needs JDK 17+, Android SDK with platform 37;
 ./gradlew :core:test             # 187 JVM tests, ~2 s
 CRATE_MUSIC_DIRS=~/Music/Music/Media.localized ./gradlew :core:test --tests '*TagParserTest*' -i
                                  # also runs the MP3/MP4 parsers over real files (colon-separated dirs)
-./gradlew :app:testDebugUnitTest # 12 JVM tests in the app module (GainProcessor, also through Media3's pipeline), ~10 s
+./gradlew :app:testDebugUnitTest # 18 JVM tests in the app module (GainProcessor, also through Media3's pipeline; QuietMode), ~10 s
 ./gradlew :app:assembleDebug     # -> app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:lintDebug         # must stay at zero errors (CI runs it)
 ./gradlew :app:assembleRelease   # R8; unsigned without RELEASE_KEYSTORE_PATH etc.
@@ -1700,10 +1700,35 @@ session still gets the whole queue at every change of the timeline
 library stays the heavy case. Lesson: before blaming the toolkit,
 measure the app small; what is fast small and slow large is the data.
 
+Do not disturb while playing (Android, 2026-12-29, Wave's, asked for
+by the developer; the app's one switch, and its one dialog). The menu
+has "Do Not Disturb While Playing", off by default; switched on without
+the access (`ACCESS_NOTIFICATION_POLICY`, given in Android's settings)
+a dialog says what it does and opens that page. `playback/QuietMode`:
+while something is to play the service sets "priority only", and five
+seconds after it stops back to "all"; not if the phone was in "do not
+disturb" already. Setting and mark are in the preferences (`crate.xml`,
+left out of the backup). Wave's rule "not back if changed by hand
+meanwhile" is wrong from Android 15 on for an app that targets it: what
+the app switches is a mode of its own there ("Do Not Disturb (Crate)",
+an implicit rule) beside the user's, the filter read is all of them
+together, and left on because the user had chosen total silence
+meanwhile it stayed on for good (seen on the emulator: zen_mode 1 with
+everything of the user's off, and the app taking it for the user's).
+So there (`Phone.ownMode`) Crate's is always taken back, also at the
+service's start (`start`), and the old rule holds below Android 15.
+Wave has the fault still. On the Pixel_9a emulator, by `zen_mode` and
+the rule's state in `dumpsys notification`: on with play, still on 2 s
+into a pause, off after 8 s; total silence chosen while playing stays
+and Crate's mode goes; the user's own "priority only" is left as it
+is; a process killed while playing takes it back at the next start.
+Not on a phone, not below Android 15, and not heard: music is turned
+down for another app's sound, not stopped as Wave's speech is.
+
 **Open, in no fixed order:**
 
 1. Released: v0.1.0 (DMG only), v0.2.0 (DMG + signed APK), v0.3.0 to
-   v0.20.3 (DMG + APK + AAB; from 0.17.0 the Linux packages too; no 0.20.0, see the third review) are published at github.com/egdels/crate,
+   v0.21.0 (DMG + APK + AAB; from 0.17.0 the Linux packages too; no 0.20.0, see the third review) are published at github.com/egdels/crate,
    built by `release.yml`. 0.6.0 to 0.6.2 (all 2026-10-14) are
    withdrawn: Android could not play untagged files (0.6.0, 0.6.1) and
    the Mac DMG crashed on Now Playing (all three); 0.6.3 was the first

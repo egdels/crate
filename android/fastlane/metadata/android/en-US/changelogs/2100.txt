@@ -1,0 +1,1 @@
+- New in the menu: "Do Not Disturb While Playing". While something plays, other apps' notification sounds stay out of the music; calls and alarms still come through. Off by default.

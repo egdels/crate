@@ -9,6 +9,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -112,6 +113,13 @@ class PlaybackService : MediaSessionService() {
      *  else moved the playhead. Wall clock, since a mark's time is one. */
     private var pausedAtMillis: Long? = null
     private val practice: SharedPractice get() = (application as CrateApplication).practice
+    private val quiet: QuietSetting get() = (application as CrateApplication).quiet
+    private val quietMode by lazy { quiet.mode() }
+    /** The look that waits for a pause to have lasted. */
+    private var quietLook: Job? = null
+    /** When play was last taken back (elapsed time), 0 while it is to play. */
+    private var stoppedAt = 0L
+    private val quietChanged: () -> Unit = { scope.launch { session?.player?.let(::lookAtQuiet) } }
     private var loopMessage: PlayerMessage? = null
     /** The item id and loop the message stands for. */
     private var loopTarget: Pair<String, PracticeLoop>? = null
@@ -212,6 +220,8 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                stoppedAt = if (playWhenReady) 0L else SystemClock.elapsedRealtime()
+                lookAtQuiet(player)
                 if (!playWhenReady && player.playbackState != Player.STATE_ENDED) pausedAtMillis = System.currentTimeMillis()
             }
 
@@ -251,6 +261,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onPlaybackStateChanged(state: Int) {
+                lookAtQuiet(player)
                 if (state == Player.STATE_ENDED) finishMark(player.currentMediaItem)
             }
         })
@@ -274,6 +285,30 @@ class PlaybackService : MediaSessionService() {
             practice.load()
             practice.state.collect { applyPractice(player) }
         }
+        quiet.listen(quietChanged)
+        runCatching { quietMode.start() } // a process that died while playing left "do not disturb" on
+        lookAtQuiet(player)
+    }
+
+    /**
+     * "Do not disturb" while something is to play (see [QuietMode]); off
+     * again a few seconds after it stops, so a short pause does not let
+     * the waiting sounds in and switch back.
+     */
+    private fun lookAtQuiet(player: Player) {
+        quietLook?.cancel()
+        val playing = player.playWhenReady && player.currentMediaItem != null &&
+            player.playbackState != Player.STATE_IDLE && player.playbackState != Player.STATE_ENDED
+        val wanted = playing && quiet.enabled.value
+        val since = SystemClock.elapsedRealtime() - stoppedAt
+        if (!wanted && stoppedAt != 0L && since < QUIET_LINGER_MS) {
+            quietLook = scope.launch {
+                delay(QUIET_LINGER_MS - since)
+                lookAtQuiet(player)
+            }
+            return
+        }
+        runCatching { quietMode.update(wanted) }.onFailure { Log.w(TAG, "do not disturb: $it") }
     }
 
     /** Puts the current item's practice settings into effect. */
@@ -579,10 +614,13 @@ class PlaybackService : MediaSessionService() {
         const val COMMAND_TOGGLE_FAVORITE = "de.schliweb.crate.toggle_favorite"
 
         private const val BOOKMARK_INTERVAL_MS = 10_000L
+        private const val QUIET_LINGER_MS = 5_000L
     }
 
     override fun onDestroy() {
         scope.cancel()
+        quiet.forget(quietChanged)
+        runCatching { quietMode.update(false) }
         session?.run {
             mark(player.currentMediaItem, player.currentPosition)
             // The scope is gone; this one write waits, behind any still on its way.

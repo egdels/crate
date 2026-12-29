@@ -102,6 +102,10 @@ Crate declares these permissions and nothing else:
   screen off.
 - `POST_NOTIFICATIONS`: shows the media notification with cover and
   transport controls.
+- `ACCESS_NOTIFICATION_POLICY`: only if you switch on "Do Not Disturb
+  While Playing" in the menu and give Crate the access in Android's
+  settings: Crate then switches "Do Not Disturb" on while something
+  plays and off again when it stops. It reads no notifications.
 
 There is no `INTERNET` permission: the app cannot send anything anywhere.
 There is no storage, location, camera, microphone, contacts or phone

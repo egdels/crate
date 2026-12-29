@@ -7,6 +7,15 @@ version's section from this file as the GitHub release notes.
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-29
+
+### Added
+
+- Android: "Do Not Disturb While Playing" in the menu, off by default.
+  While something plays Crate switches the phone's "Do Not Disturb"
+  on, so other apps' notification sounds stay out of the music, and
+  off again when it stops. Android asks once for the access to it.
+
 ## [0.20.3] - 2026-12-26
 
 ### Changed

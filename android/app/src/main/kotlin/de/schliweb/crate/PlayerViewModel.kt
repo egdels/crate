@@ -80,6 +80,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     var folders by mutableStateOf<List<Folder>>(emptyList())
         private set
+
+    /** "Do not disturb" while something plays (see
+     *  [de.schliweb.crate.playback.QuietMode]): asked for in the menu. */
+    var quietEnabled by mutableStateOf(false)
+        private set
+
+    /** Whether Android lets Crate switch "do not disturb"; false until
+     *  the user has given the access in the system's settings. */
+    var quietAllowed by mutableStateOf(false)
+        private set
+
+    fun setQuiet(enabled: Boolean) = app.quiet.set(enabled)
+
+    /** Back from Android's settings the access may have been given. */
+    fun quietMayHaveChanged() {
+        quietAllowed = app.quiet.allowed
+        app.quiet.changed()
+    }
     var tracks by mutableStateOf<List<Track>>(emptyList())
         private set
     var albums by mutableStateOf<List<Album>>(emptyList())
@@ -261,6 +279,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         viewModelScope.launch { connect() }
         viewModelScope.launch { app.analysisProgress.collect { analysisProgress = it } }
+        viewModelScope.launch { app.quiet.enabled.collect { quietEnabled = it } }
         viewModelScope.launch {
             app.favorites.state.collect {
                 favorites = it

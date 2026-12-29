@@ -23,6 +23,7 @@ import de.schliweb.crate.library.ArtworkCache
 import de.schliweb.crate.library.MediaCodecAudio
 import de.schliweb.crate.library.SafFileSource
 import de.schliweb.crate.library.SafLyricsSource
+import de.schliweb.crate.playback.QuietSetting
 import java.io.File
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
@@ -66,6 +67,10 @@ class CrateApplication : Application() {
     /** Where each audiobook was left, in `bookmarks.json`; the playback
      *  service sets the marks, the view model starts books there. */
     val bookmarks: SharedBookmarks by lazy { SharedBookmarks(JsonBookmarksStore(File(filesDir, "bookmarks.json"))) }
+
+    /** "Do not disturb" while something plays: whether the user asked
+     *  for it, shared by the menu and the playback service. */
+    val quiet: QuietSetting by lazy { QuietSetting(this) }
 
     /** The measured loudness of files without ReplayGain tags, in
      *  `loudness.json`; the media items read the gains. */

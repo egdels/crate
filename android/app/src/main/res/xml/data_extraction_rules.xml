@@ -8,17 +8,20 @@
   all of them by the files' paths, which hold again once the folder is
   picked on the new phone. Not the index and not the queue: they name
   files through grants the new phone does not have, and the app came up
-  with a library none of whose tracks could be played.
+  with a library none of whose tracks could be played. And not the
+  switch for "do not disturb": the access to it stays on the old phone.
 -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="library.json" />
         <exclude domain="file" path="queue.json" />
         <exclude domain="file" path="position.json" />
+        <exclude domain="sharedpref" path="crate.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="library.json" />
         <exclude domain="file" path="queue.json" />
         <exclude domain="file" path="position.json" />
+        <exclude domain="sharedpref" path="crate.xml" />
     </device-transfer>
 </data-extraction-rules>

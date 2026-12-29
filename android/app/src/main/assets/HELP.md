@@ -58,6 +58,13 @@ uploaded or changed.
 - The notification, the lock screen and headphone buttons control
   playback, and the notification has the heart too; the music keeps
   playing when the app is in the background.
+- "Do Not Disturb While Playing" in the menu keeps other apps'
+  notification sounds out of the music: while something plays Crate
+  switches the phone's "Do Not Disturb" on, and off again five seconds
+  after it stops. Calls, alarms and whatever else you let through
+  there still come through. Android asks you once to give Crate the
+  access. If the phone is in "Do Not Disturb" already, Crate leaves it
+  as it is.
 - Audiobooks, radio plays, podcasts and tracks over 20 minutes get
   jumps beside the slider: back 15 seconds, forward 30. The
   notification shows them in place of previous and next. A track counts

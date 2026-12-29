@@ -3,7 +3,9 @@
 
 package de.schliweb.crate.ui
 
+import android.content.Intent
 import android.graphics.Bitmap
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,6 +51,7 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DoNotDisturbOn
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.GraphicEq
@@ -72,6 +75,8 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -104,7 +109,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -174,6 +181,13 @@ fun CrateScreen(model: PlayerViewModel) {
         }
         var showingPrivacyPolicy by rememberSaveable { mutableStateOf(false) }
         if (showingPrivacyPolicy) PrivacyPolicyDialog(onDismiss = { showingPrivacyPolicy = false })
+        var showingQuietAccess by rememberSaveable { mutableStateOf(false) }
+        if (showingQuietAccess) QuietAccessDialog(model, onDismiss = { showingQuietAccess = false })
+        // Back from Android's settings the access may have been given.
+        LifecycleResumeEffect(Unit) {
+            model.quietMayHaveChanged()
+            onPauseOrDispose { }
+        }
         var showingHelp by rememberSaveable { mutableStateOf(false) }
         if (showingHelp) HelpDialog(onDismiss = { showingHelp = false })
         var showingUpNext by rememberSaveable { mutableStateOf(false) }
@@ -233,6 +247,7 @@ fun CrateScreen(model: PlayerViewModel) {
                     onPickFolder = { pickFolder.launch(null) },
                     onShowPrivacyPolicy = { showingPrivacyPolicy = true },
                     onShowHelp = { showingHelp = true },
+                    onShowQuietAccess = { showingQuietAccess = true },
                 )
             },
             bottomBar = {
@@ -288,6 +303,36 @@ fun CrateScreen(model: PlayerViewModel) {
     }
 }
 
+/** What the switch does and what it needs, before Android's settings open. */
+@Composable
+private fun QuietAccessDialog(model: PlayerViewModel, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Do Not Disturb While Playing") },
+        text = {
+            Text(
+                "While something plays, Crate switches \"Do Not Disturb\" on, and off again when it stops: " +
+                    "other apps' notification sounds then stay out of the music. What you let through in " +
+                    "\"Do Not Disturb\" (calls, alarms) still comes through.\n\nFor that Crate needs access to " +
+                    "\"Do Not Disturb\" in Android's settings, once.",
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onDismiss()
+                runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+            }) { Text("Open Settings") }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                onDismiss()
+                model.setQuiet(false)
+            }) { Text("Cancel") }
+        },
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TopBar(
@@ -299,6 +344,7 @@ private fun TopBar(
     onPickFolder: () -> Unit,
     onShowPrivacyPolicy: () -> Unit,
     onShowHelp: () -> Unit,
+    onShowQuietAccess: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
@@ -408,6 +454,34 @@ private fun TopBar(
                         onClick = { menuOpen = false; model.cycleRepeat() },
                     )
                 }
+                // The app's one switch: other apps' sounds stay out of
+                // the music only if the user lets Crate hold them back.
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text("Do Not Disturb While Playing")
+                            if (model.quietEnabled && !model.quietAllowed) {
+                                Text(
+                                    "Access missing: tap",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                    },
+                    leadingIcon = { Icon(Icons.Default.DoNotDisturbOn, contentDescription = null) },
+                    trailingIcon = { Checkbox(checked = model.quietEnabled, onCheckedChange = null) },
+                    onClick = {
+                        menuOpen = false
+                        if (!model.quietAllowed) {
+                            model.setQuiet(true)
+                            onShowQuietAccess()
+                        } else {
+                            model.setQuiet(!model.quietEnabled)
+                        }
+                    },
+                )
                 // Google Play's User Data policy wants the privacy policy
                 // reachable from inside the app, not only from the listing;
                 // the text comes from the assets, so the app stays offline.
